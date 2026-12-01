@@ -1,6 +1,6 @@
 import Foundation
 
-/// Headless coverage for U1 Myanmar context learning (no disk side effects on user JSON).
+/// Headless coverage for U1 Myanmar + U7 English context learning (no disk side effects on user JSON).
 @main struct LearningTests {
     @MainActor static func main() {
         var fails = 0
@@ -152,6 +152,73 @@ import Foundation
                 check("trigram still fills after learned",
                       titles.contains("ပါတယ်"), "\(titles)")
             }
+        }
+
+        // --- U7: English blend — learned → bigram → work vocab ---
+        do {
+            let s = SmartSuggester.shared
+            let learnedWin = "ductworkxyz"
+            let titles = s.englishSuggestions(
+                wordPrefix: "duct",
+                previousWord: nil,
+                learned: [learnedWin],
+                limit: 5
+            ).map(\.title)
+            check("en learned prefix leads blend",
+                  titles.first?.lowercased() == learnedWin, "\(titles)")
+
+            s.withBigramsForTesting([Completions.key("please"): ["ductworkxyz": 9, "ductile": 3]]) {
+                let fromBigram = s.englishSuggestions(
+                    wordPrefix: "duc",
+                    previousWord: "please",
+                    learned: [],
+                    limit: 5
+                ).map { $0.title.lowercased() }
+                check("en bigram prefix surfaces when learned empty",
+                      fromBigram.first == "ductworkxyz" || fromBigram.contains("ductworkxyz"),
+                      "\(fromBigram)")
+
+                let personal = "ductpersonal"
+                let blended = s.englishSuggestions(
+                    wordPrefix: "duc",
+                    previousWord: "please",
+                    learned: [personal],
+                    limit: 5
+                ).map { $0.title.lowercased() }
+                check("en learned outranks bigram for same prefix",
+                      blended.first == personal, "\(blended)")
+                if let li = blended.firstIndex(of: personal),
+                   let bi = blended.firstIndex(of: "ductworkxyz") {
+                    check("en learned index before bigram", li < bi)
+                } else {
+                    check("en bigram still present after learned",
+                          blended.contains("ductworkxyz"), "\(blended)")
+                }
+            }
+
+            // Context-ranked learned list: first entry (associated) wins over later.
+            let ranked = ["regards", "registration"]
+            let ctx = s.englishSuggestions(
+                wordPrefix: "reg",
+                previousWord: "best",
+                learned: ranked,
+                limit: 5
+            ).map { $0.title.lowercased() }
+            check("en context-ordered learned list preserved",
+                  ctx.first == "regards", "\(ctx)")
+            check("en second learned still present",
+                  ctx.contains("registration"), "\(ctx)")
+
+            // personalCase: preferred spelling applied to learned prefix hit.
+            let cased = s.englishSuggestions(
+                wordPrefix: "iph",
+                previousWord: nil,
+                learned: ["iphone"],
+                personalCase: ["iphone": "iPhone"],
+                limit: 5
+            ).map(\.title)
+            check("en personalCase applied to learned prefix",
+                  cased.contains("iPhone"), "\(cased)")
         }
 
         precondition(fails == 0, "\(fails) learning test(s) failed")

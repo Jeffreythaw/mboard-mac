@@ -28,6 +28,24 @@ import Foundation
         check("en next after please", enNext.contains("let me know"), "\(enNext)")
         check("en max 5", s.englishSuggestions(wordPrefix: "co", previousWord: nil, learned: []).count <= 5, "")
 
+        // U7: learned EN word outranks work vocab / spellcheck for the same prefix.
+        let enLearned = "quotationxyz"
+        let enBlend = s.englishSuggestions(
+            wordPrefix: "quo",
+            previousWord: nil,
+            learned: [enLearned],
+            limit: 5
+        ).map(\.title)
+        check("en learned outranks work vocab",
+              enBlend.first?.lowercased() == enLearned, "\(enBlend)")
+        check("en work vocab still fills after learned",
+              enBlend.contains("quotation"), "\(enBlend)")
+
+        // Typo corrections still surface when no learned prefix match.
+        let tehKeep = s.englishSuggestions(wordPrefix: "teh", previousWord: nil, learned: ["thanks"]).map(\.title)
+        check("en typo still offered beside unrelated learned",
+              tehKeep.contains("the"), "\(tehKeep)")
+
         // Burmese
         for p in ["မ", "ကျေး", "အဆင်", "စစ်", "ပြ"] {
             let r = s.burmeseSuggestions(before: p, previousWord: nil, learned: []).map(\.title)

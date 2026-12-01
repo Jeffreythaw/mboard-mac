@@ -287,7 +287,23 @@ final class SmartSuggester {
         return results
     }
 
-    func englishSuggestions(wordPrefix: String, previousWord: String?, learned: [String], canReplace: Bool = true, limit: Int = 5) -> [Completion] {
+    /// English suggestion blend (U7 — mirror Myanmar U1 learning depth):
+    /// 1. Learned words already sorted by `LearnedWords.ranking` —
+    ///    predecessor context first, then decayed weight (picks > typed).
+    /// 2. Personal bigram prefix hits for `previousWord` (count order; capped/decayed).
+    /// 3. Completions.englishSuggestions: typos, contractions, joined phrases
+    ///    (learned list still passed for known-word / personalCase gating).
+    /// 4. Work English vocab + NSSpellChecker remainder.
+    /// Callers should pass `learned` from `LearnedWordStore.ranking(for:previous:)`.
+    /// Learned always outranks bigrams and raw spellcheck for the same prefix.
+    func englishSuggestions(
+        wordPrefix: String,
+        previousWord: String?,
+        learned: [String],
+        personalCase: [String: String] = [:],
+        canReplace: Bool = true,
+        limit: Int = 5
+    ) -> [Completion] {
         guard !wordPrefix.isEmpty,
               let token = EnglishToken(before: wordPrefix, after: "") else { return [] }
 
@@ -316,25 +332,39 @@ final class SmartSuggester {
         var results: [Completion] = []
         var seen = Set<String>([lower])
 
-        // 1. Personal bigram prefix match
-        if let prev = previousWord?.lowercased(), let nextMap = bigrams[prev] {
-            for candidate in nextMap.sorted(by: { $0.value > $1.value }).map(\.key) where results.count < limit {
-                let cl = candidate.lowercased()
-                if cl.hasPrefix(lower), seen.insert(cl).inserted {
-                    let cased = Self.applyCase(of: wordPrefix, to: candidate)
-                    let suffix = String(cased.dropFirst(wordPrefix.count))
-                    results.append(Completion(title: cased, suffix: suffix, learned: true))
-                }
+        func appendLearnedPrefix(_ candidate: String) {
+            guard results.count < limit else { return }
+            let cl = candidate.lowercased()
+            guard cl.hasPrefix(lower), seen.insert(cl).inserted else { return }
+            let preferred = personalCase[Completions.key(candidate)] ?? candidate
+            let cased = Self.applyCase(of: wordPrefix, to: preferred)
+            // Prefix append only — full-word replaces stay in Completions.englishSuggestions.
+            guard cased.count > wordPrefix.count, cased.lowercased().hasPrefix(lower) else { return }
+            let suffix = String(cased.dropFirst(wordPrefix.count))
+            results.append(Completion(title: cased, suffix: suffix, learned: true))
+        }
+
+        // 1. Context-ranked + frequency-ranked learned list from the store.
+        for word in learned where results.count < limit {
+            appendLearnedPrefix(word)
+        }
+
+        // 2. Bigram-boosted prefix matches if we know the preceding word.
+        if let prev = previousWord.map(Completions.key), let nextMap = bigrams[prev] {
+            let rankedNext = nextMap.sorted { $0.value > $1.value }.map(\.key)
+            for candidate in rankedNext where results.count < limit {
+                appendLearnedPrefix(candidate)
             }
         }
 
-        // 2. MBoardCore contractions (im -> I'm, dont -> don't), typos (teh -> the), joined phrases
+        // 3. Typos / contractions / joined phrases / keep (learned passed for known gating).
         let coreChoices = Completions.englishSuggestions(
             token,
             apple: combinedApple,
             guesses: guesses,
             learned: learned,
-            allCaps: wordPrefix.count > 1 && wordPrefix == wordPrefix.uppercased()
+            allCaps: wordPrefix.count > 1 && wordPrefix == wordPrefix.uppercased(),
+            personalCase: personalCase
         )
         for item in coreChoices where !item.keepsSpelling && results.count < limit {
             if !canReplace, case .replace = item.action { continue }
@@ -343,7 +373,7 @@ final class SmartSuggester {
             }
         }
 
-        // 3. Fill up to `limit` (5) from NSSpellChecker completions
+        // 4. Fill up to `limit` from work vocab + NSSpellChecker.
         for comp in combinedApple where results.count < limit {
             let cl = comp.lowercased()
             guard cl.hasPrefix(lower), seen.insert(cl).inserted else { continue }
