@@ -147,7 +147,8 @@ final class MBoardInputController: IMKInputController {
                     return true
                 }
             case kVK_Escape:
-                AISuggester.shared.cancelPending()
+                // Bump EN generation so a pending ranking Task cannot reopen the panel.
+                invalidatePendingEnglishCandidates()
                 CandidatesPanel.shared.hide()
                 return true
             default:
@@ -274,9 +275,14 @@ final class MBoardInputController: IMKInputController {
         Task { @MainActor [weak self, weak lastClient] in
             guard let self else { return }
             let ranking = await LearnedWordStore.shared.ranking(for: .english, previous: prevWord)
-            guard self.englishGeneration == gen,
-                  self.activeLanguage == .english,
-                  self.englishWord == snapshotWord else { return }
+            guard SmartSuggester.englishRankingStillValid(
+                currentGeneration: self.englishGeneration,
+                scheduledGeneration: gen,
+                suggestionsEnabled: self.suggestionsEnabled,
+                activeIsEnglish: self.activeLanguage == .english,
+                currentWord: self.englishWord,
+                scheduledWord: snapshotWord
+            ) else { return }
             self.learnedEnglish = ranking.words
             self.learnedEnglishCase = ranking.personalCase
             let base = SmartSuggester.shared.englishSuggestions(
@@ -287,7 +293,15 @@ final class MBoardInputController: IMKInputController {
                 canReplace: canReplace,
                 limit: 5
             )
-            guard let activeClient = lastClient else { return }
+            guard let activeClient = lastClient,
+                  SmartSuggester.englishRankingStillValid(
+                    currentGeneration: self.englishGeneration,
+                    scheduledGeneration: gen,
+                    suggestionsEnabled: self.suggestionsEnabled,
+                    activeIsEnglish: self.activeLanguage == .english,
+                    currentWord: self.englishWord,
+                    scheduledWord: snapshotWord
+                  ) else { return }
             let caret = self.caretScreenRect(from: activeClient, markedLength: 0)
             if base.isEmpty {
                 CandidatesPanel.shared.hide()
@@ -301,14 +315,25 @@ final class MBoardInputController: IMKInputController {
                 language: .english
             ) { [weak self, weak lastClient] aiItems in
                 guard let self, let activeClient = lastClient,
-                      self.englishGeneration == gen,
-                      self.activeLanguage == .english,
-                      self.englishWord == snapshotWord else { return }
+                      SmartSuggester.englishRankingStillValid(
+                        currentGeneration: self.englishGeneration,
+                        scheduledGeneration: gen,
+                        suggestionsEnabled: self.suggestionsEnabled,
+                        activeIsEnglish: self.activeLanguage == .english,
+                        currentWord: self.englishWord,
+                        scheduledWord: snapshotWord
+                      ) else { return }
                 let merged = Self.mergeWithAI(base: base, ai: aiItems, limit: 5)
                 let aiCaret = self.caretScreenRect(from: activeClient, markedLength: 0)
                 CandidatesPanel.shared.show(merged, near: aiCaret, preserveSelection: true)
             }
         }
+    }
+
+    /// Invalidate in-flight EN ranking / AI paint (Escape dismiss, suggestions off).
+    private func invalidatePendingEnglishCandidates() {
+        englishGeneration &+= 1
+        AISuggester.shared.cancelPending()
     }
 
     private func scheduleEnglishNextWordCandidates(for client: IMKTextInput & NSObjectProtocol) {
@@ -499,7 +524,7 @@ final class MBoardInputController: IMKInputController {
         let next = !suggestionsEnabled
         UserDefaults.standard.set(next, forKey: Self.suggestionsPrefKey)
         if !next {
-            AISuggester.shared.cancelPending()
+            invalidatePendingEnglishCandidates()
             CandidatesPanel.shared.hide()
         }
     }

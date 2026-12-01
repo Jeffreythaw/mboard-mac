@@ -219,6 +219,35 @@ import Foundation
             ).map(\.title)
             check("en personalCase applied to learned prefix",
                   cased.contains("iPhone"), "\(cased)")
+
+            // Codex P2: Escape / suggestions-off must invalidate pending EN paint.
+            check("en ranking valid when unchanged",
+                  SmartSuggester.englishRankingStillValid(
+                    currentGeneration: 3,
+                    scheduledGeneration: 3,
+                    suggestionsEnabled: true,
+                    activeIsEnglish: true,
+                    currentWord: "quo",
+                    scheduledWord: "quo"
+                  ))
+            check("en ranking invalid after Escape bump",
+                  !SmartSuggester.englishRankingStillValid(
+                    currentGeneration: 4,
+                    scheduledGeneration: 3,
+                    suggestionsEnabled: true,
+                    activeIsEnglish: true,
+                    currentWord: "quo",
+                    scheduledWord: "quo"
+                  ))
+            check("en ranking invalid when suggestions disabled",
+                  !SmartSuggester.englishRankingStillValid(
+                    currentGeneration: 3,
+                    scheduledGeneration: 3,
+                    suggestionsEnabled: false,
+                    activeIsEnglish: true,
+                    currentWord: "quo",
+                    scheduledWord: "quo"
+                  ))
         }
 
         precondition(fails == 0, "\(fails) learning test(s) failed")

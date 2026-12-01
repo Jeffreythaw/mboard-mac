@@ -503,4 +503,20 @@ final class SmartSuggester {
         softDecayIfNeeded(&copy)
         return copy
     }
+
+    /// Shared validity check for async EN ranking / AI paint.
+    /// Escape and suggestions-off bump `currentGeneration` so pending work fails this guard.
+    static func englishRankingStillValid(
+        currentGeneration: Int,
+        scheduledGeneration: Int,
+        suggestionsEnabled: Bool,
+        activeIsEnglish: Bool,
+        currentWord: String,
+        scheduledWord: String
+    ) -> Bool {
+        currentGeneration == scheduledGeneration
+            && suggestionsEnabled
+            && activeIsEnglish
+            && currentWord == scheduledWord
+    }
 }
