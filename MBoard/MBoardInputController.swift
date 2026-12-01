@@ -172,7 +172,7 @@ final class MBoardInputController: IMKInputController {
                 englishWord.removeLast()
                 scheduleEnglishCandidates(for: client)
             } else {
-                previousCompletedWord = nil
+                clearPreviousWordContext()
                 CandidatesPanel.shared.hide()
             }
             return false
@@ -190,7 +190,7 @@ final class MBoardInputController: IMKInputController {
             return false
         case kVK_Return, kVK_ANSI_KeypadEnter:
             finalizeTypedEnglishWord()
-            previousCompletedWord = nil
+            clearPreviousWordContext()
             CandidatesPanel.shared.hide()
             return false
         default:
@@ -212,10 +212,17 @@ final class MBoardInputController: IMKInputController {
             scheduleEnglishCandidates(for: client)
         } else {
             finalizeTypedEnglishWord()
-            previousCompletedWord = nil
+            clearPreviousWordContext()
             CandidatesPanel.shared.hide()
         }
         return false
+    }
+
+    /// Drop sentence-level predecessor context and re-rank the learned caches without it.
+    private func clearPreviousWordContext() {
+        guard previousCompletedWord != nil else { return }
+        previousCompletedWord = nil
+        refreshLearnedWords()
     }
 
     private func finalizeTypedEnglishWord() {
@@ -311,7 +318,7 @@ final class MBoardInputController: IMKInputController {
                 if !committedWordPrefix.isEmpty {
                     committedWordPrefix.unicodeScalars.removeLast()
                 } else {
-                    previousCompletedWord = nil
+                    clearPreviousWordContext()
                 }
                 CandidatesPanel.shared.hide()
                 return false
@@ -506,7 +513,7 @@ final class MBoardInputController: IMKInputController {
         SmartSuggester.shared.clearBigrams()
         learnedBurmese = []
         learnedEnglish = []
-        previousCompletedWord = nil
+        previousCompletedWord = nil // store already empty; skip refreshLearnedWords
     }
 
     // MARK: - Candidate Application & Merging
@@ -701,7 +708,7 @@ final class MBoardInputController: IMKInputController {
         committedWordPrefix = ""
         englishWord = ""
         if !keepPreviousWord {
-            previousCompletedWord = nil
+            clearPreviousWordContext()
         }
     }
 
@@ -739,8 +746,11 @@ final class MBoardInputController: IMKInputController {
     private func refreshLearnedWords() {
         let previous = previousCompletedWord
         Task { @MainActor [weak self] in
+            // MM uses previous-aware ranking for the immediate candidate paint path.
+            // EN keeps an uncontextualized cache here (full EN context ranking is U7);
+            // scheduleEnglishCandidates still passes previousWord into SmartSuggester for bigrams.
             async let my = LearnedWordStore.shared.ranking(for: .burmese, previous: previous)
-            async let en = LearnedWordStore.shared.ranking(for: .english, previous: previous)
+            async let en = LearnedWordStore.shared.ranking(for: .english, previous: nil)
             let (burmeseRanking, englishRanking) = await (my, en)
             self?.learnedBurmese = burmeseRanking.words
             self?.learnedEnglish = englishRanking.words
