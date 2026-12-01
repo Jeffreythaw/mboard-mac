@@ -1,6 +1,14 @@
 # MBoard for macOS
 
+<img src="docs/images/mboard-icon.png" alt="MBoard icon" width="80" height="80">
+
 A native macOS Burmese (Myanmar Unicode) & English Input Method (`InputMethodKit`) using the **Pyidaungsu MM** layout on US QWERTY, with live word suggestions, next-word predictions, optional AI completions, and a menu bar status indicator.
+
+<p>
+  <a href="docs/images/01-burmese-popup.png"><img src="docs/images/01-burmese-popup.png" width="32%" alt="MBoard macOS Burmese candidate popup with Masterpiece Yay Chan Zin font"></a>
+  <a href="docs/images/02-english-popup.png"><img src="docs/images/02-english-popup.png" width="32%" alt="MBoard macOS English smart suggestions"></a>
+  <a href="docs/images/03-menubar-modes.png"><img src="docs/images/03-menubar-modes.png" width="32%" alt="MBoard macOS animated menu bar icon and mode switcher"></a>
+</p>
 
 ## Credits & Attribution
 
