@@ -78,15 +78,21 @@ import Foundation
         check("b2 shopd → shopdrawing(s)",
               shop.contains(where: { $0.lowercased().hasPrefix("shopdraw") }), "\(shop)")
 
-        // Work-vocab rankScore: shorter added length preferred for the same prefix.
+        // Work-vocab rankScore: shorter added length preferred; list order is tie-break only.
         let ductingScore = Completions.englishWorkRankScore("ducting", prefix: "duc")
         let ductworkScore = Completions.englishWorkRankScore("ductwork", prefix: "duc")
-        check("b2 work rank ducting <= ductwork",
-              ductingScore <= ductworkScore, "ducting=\(ductingScore) ductwork=\(ductworkScore)")
+        check("b2 work rank ducting < ductwork (length, not list order)",
+              ductingScore < ductworkScore, "ducting=\(ductingScore) ductwork=\(ductworkScore)")
         let rankedDuc = Completions.rankedWorkEnglish(prefix: "duc", limit: 5)
         check("b2 rankedWorkEnglish duc includes ductwork",
               rankedDuc.contains("ductwork"), "\(rankedDuc)")
-        check("b2 rankedWorkEnglish prefers shorter when tied on prefix",
+        check("b2 rankedWorkEnglish prefers shorter ducting before ductwork",
+              {
+                  guard let di = rankedDuc.firstIndex(of: "ducting"),
+                        let wi = rankedDuc.firstIndex(of: "ductwork") else { return false }
+                  return di < wi
+              }(), "\(rankedDuc)")
+        check("b2 rankedWorkEnglish first has minimal length score",
               rankedDuc.first.map { Completions.englishWorkRankScore($0, prefix: "duc") }
                 == rankedDuc.map { Completions.englishWorkRankScore($0, prefix: "duc") }.min(),
               "\(rankedDuc)")

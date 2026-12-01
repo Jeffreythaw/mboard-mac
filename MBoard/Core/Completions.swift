@@ -654,7 +654,9 @@ enum Completions {
         isEverydayEnglish(word) || isWorkEnglish(word)
     }
 
-    /// Lower is better. Prefer short completions; list order breaks ties (U3-style for EN work vocab).
+    /// Lower is better. Prefer shorter completions (added character count).
+    /// List order is **not** part of this score — `rankedWorkEnglish` applies it only
+    /// as a tie-breaker so earlier-listed terms cannot beat a one-letter-shorter match.
     static func englishWorkRankScore(_ word: String, prefix: String) -> Int {
         let needle = key(prefix)
         let spelling = key(word)
@@ -663,12 +665,6 @@ enum Completions {
         var score = added
         if added > 6 { score += (added - 6) }
         if added > 10 { score += (added - 10) * 2 }
-        // Mild preference for list-head office/MEP terms over long tails.
-        if let order = workEnglishOrder[spelling] {
-            score += min(order / 40, 4)
-        } else {
-            score += 8
-        }
         return score
     }
 
@@ -684,6 +680,7 @@ enum Completions {
             let sa = englishWorkRankScore(a, prefix: prefix)
             let sb = englishWorkRankScore(b, prefix: prefix)
             if sa != sb { return sa < sb }
+            // Tie-breaker only: earlier list entries win when length scores match.
             return (workEnglishOrder[key(a)] ?? Int.max) < (workEnglishOrder[key(b)] ?? Int.max)
         }
         return Array(ranked.prefix(limit))
