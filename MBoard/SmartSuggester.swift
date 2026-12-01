@@ -97,27 +97,192 @@ final class SmartSuggester {
         "အားလုံး|ကောင်း": ["ရဲ့လား"],
     ]
 
-    // Built-in natural English next-word / phrase continuations
+    // Built-in natural English next-word / phrase continuations (U4-EN / B3 expanded).
+    // Keys are Completions.key forms (lowercase, straight apostrophe).
     private static let englishNextWords: [String: [String]] = [
         "thank": ["you", "you very much", "you for"],
-        "thanks": ["a lot", "for the update", "for your help"],
-        "good": ["morning", "afternoon", "evening", "luck"],
-        "best": ["regards"],
-        "kind": ["regards"],
+        "thanks": ["a lot", "for the update", "for your help", "again", "in advance"],
+        "good": ["morning", "afternoon", "evening", "luck", "to know", "job"],
+        "best": ["regards", "wishes"],
+        "kind": ["regards", "reminder"],
         "warm": ["regards"],
-        "please": ["let me know", "find attached", "check", "advise", "confirm"],
-        "looking": ["forward to"],
-        "let": ["me know", "us know"],
-        "as": ["discussed", "per", "requested"],
-        "for": ["your review", "your information", "your reference"],
-        "have": ["a great day", "received", "attached"],
-        "hope": ["you are well", "this helps"],
-        "see": ["you", "you tomorrow", "you soon"],
-        "happy": ["to help"],
-        "no": ["problem", "worries"],
-        "sounds": ["good", "great"],
-        "will": ["be", "check", "update", "confirm"],
-        "i'm": ["good", "on it", "available"],
+        "please": ["let me know", "find attached", "check", "advise", "confirm", "review", "approve", "proceed"],
+        "looking": ["forward to", "forward", "into", "at"],
+        "forward": ["to", "to your reply", "to hearing from you"],
+        "let": ["me know", "us know", "me check", "me confirm"],
+        "as": ["discussed", "per", "requested", "agreed", "mentioned", "soon as possible"],
+        "per": ["request", "discussion", "email", "our call", "site instruction"],
+        "for": ["your review", "your information", "your reference", "your confirmation", "your approval", "your action"],
+        "have": ["a great day", "received", "attached", "a look", "confirmed", "updated"],
+        "hope": ["you are well", "this helps", "this finds you well"],
+        "see": ["you", "you tomorrow", "you soon", "attached", "below"],
+        "happy": ["to help", "to discuss", "to clarify"],
+        "no": ["problem", "worries", "issue", "further comments"],
+        "sounds": ["good", "great", "fine"],
+        "will": ["be", "check", "update", "confirm", "send", "review", "follow up"],
+        "i'm": ["good", "on it", "available", "fine", "checking", "following up"],
+        "i'll": ["check", "confirm", "update", "send", "follow up", "get back to you"],
+        "we'll": ["check", "confirm", "update", "send", "follow up", "get back to you"],
+        "feel": ["free to", "free"],
+        "talk": ["soon", "to you soon", "later", "to"],
+        "catch": ["you later", "up soon"],
+        "nice": ["to meet you", "day", "work"],
+        "much": ["appreciated", "obliged"],
+        "greatly": ["appreciated"],
+        "kindly": ["advise", "confirm", "review", "approve", "proceed", "note"],
+        "attached": ["for your review", "file", "drawing", "quotation", "is the"],
+        "find": ["attached", "enclosed", "below"],
+        "regarding": ["the", "your", "our", "the quotation", "the submission", "the site"],
+        "concerning": ["the", "your request"],
+        "with": ["regards", "reference to", "thanks", "pleasure"],
+        "in": ["progress", "advance", "order", "addition", "line with", "hand"],
+        "on": ["site", "track", "hold", "schedule", "Monday", "Tuesday"],
+        "at": ["site", "your earliest convenience", "the moment"],
+        "by": ["tomorrow", "Friday", "end of day", "next week", "close of business"],
+        "before": ["tomorrow", "Friday", "the meeting", "handover"],
+        "after": ["the meeting", "review", "approval", "site walk"],
+        "once": ["confirmed", "approved", "received", "ready"],
+        "upon": ["receipt", "confirmation", "approval"],
+        "awaiting": ["your reply", "your confirmation", "your approval", "feedback"],
+        "pending": ["approval", "confirmation", "review", "your reply"],
+        "under": ["review", "discussion", "construction"],
+        "need": ["your confirmation", "your approval", "more details", "clarification"],
+        "needs": ["your confirmation", "your approval", "review"],
+        "require": ["your confirmation", "your approval", "clarification"],
+        "required": ["by", "for", "urgently"],
+        "could": ["you please", "you confirm", "you advise", "you check", "we proceed"],
+        "can": ["you please", "you confirm", "you advise", "you check", "we proceed"],
+        "would": ["you please", "appreciate", "be grateful", "like to"],
+        "should": ["be", "be fine", "work", "arrive"],
+        "may": ["I clarify", "I confirm", "we proceed"],
+        "just": ["checking", "following up", "a reminder", "to confirm"],
+        "quick": ["update", "question", "reminder", "check"],
+        "gentle": ["reminder"],
+        "friendly": ["reminder"],
+        "following": ["up", "up on", "the discussion"],
+        "follow": ["up", "up soon", "the drawing"],
+        "got": ["it", "your email", "your message"],
+        "noted": ["with thanks", "thanks", "and will update"],
+        "received": ["with thanks", "your email", "the files", "the quotation"],
+        "confirmed": ["received", "for", "as discussed"],
+        "approved": ["as requested", "for construction", "please proceed"],
+        "revised": ["drawing", "quotation", "schedule", "submission"],
+        "updated": ["drawing", "schedule", "status", "quotation"],
+        "submit": ["for approval", "by", "the documents"],
+        "submitted": ["for approval", "already", "yesterday"],
+        "submission": ["for approval", "package", "deadline"],
+        "quotation": ["attached", "for your review", "revised", "as discussed"],
+        "invoice": ["attached", "for payment", "number"],
+        "drawing": ["attached", "revised", "for approval", "issue"],
+        "drawings": ["attached", "for review", "revised"],
+        "site": ["walk", "visit", "instruction", "progress", "meeting"],
+        "project": ["update", "status", "meeting", "schedule", "manager"],
+        "meeting": ["tomorrow", "today", "notes", "invite", "confirmed"],
+        "inspection": ["tomorrow", "completed", "pending", "report"],
+        "commissioning": ["schedule", "checklist", "completed", "in progress"],
+        "handover": ["checklist", "package", "date", "meeting"],
+        "rectification": ["works", "completed", "pending"],
+        "variation": ["order", "request", "as discussed"],
+        "rfi": ["response", "attached", "clarification"],
+        "send": ["over", "the file", "the drawing", "an update", "confirmation"],
+        "sent": ["already", "yesterday", "the file", "for your review"],
+        "check": ["and confirm", "the drawing", "on site", "tomorrow"],
+        "review": ["and advise", "and confirm", "the submission", "attached"],
+        "advise": ["accordingly", "if any issue", "on the status"],
+        "confirm": ["receipt", "availability", "the schedule", "if okay"],
+        "clarify": ["the requirement", "the scope", "please"],
+        "coordinate": ["with", "on site", "the inspection"],
+        "proceed": ["as discussed", "with the works", "accordingly"],
+        "complete": ["by", "the works", "the checklist"],
+        "completed": ["as requested", "on site", "yesterday"],
+        "works": ["for me", "in progress", "completed", "pending", "on hold"],
+        "status": ["update", "is", "pending"],
+        "any": ["update", "comments", "issues", "questions"],
+        "further": ["update", "comments", "action", "clarification"],
+        "more": ["details", "information", "time", "clarification"],
+        "your": ["review", "confirmation", "approval", "reply", "feedback", "earliest convenience"],
+        "our": ["discussion", "meeting", "quotation", "submission", "understanding"],
+        "the": ["quotation", "drawing", "submission", "site", "meeting", "inspection"],
+        "this": ["week", "morning", "afternoon", "helps", "is confirmed"],
+        "next": ["week", "Monday", "steps", "update"],
+        "tomorrow": ["morning", "afternoon", "works", "meeting"],
+        "today": ["morning", "afternoon", "if possible"],
+        "singapore": ["time", "office", "site"],
+        "myanmar": ["time", "office", "site"],
+        "speak": ["soon", "later"],
+        "hear": ["from you", "from you soon"],
+        "back": ["to you", "to you shortly", "on site"],
+        "get": ["back to you", "back", "it sorted", "confirmation"],
+        "keep": ["you posted", "me posted", "in touch"],
+        "stay": ["in touch", "safe"],
+        "take": ["care", "a look", "note"],
+        "make": ["sense", "sure"],
+        "fine": ["with me", "thanks"],
+        "okay": ["thanks", "with me", "to proceed"],
+        "ok": ["thanks", "with me", "to proceed"],
+        "all": ["good", "set", "noted", "clear"],
+        "well": ["noted", "received", "done"],
+        "done": ["thanks"],
+        "copied": ["thanks", "for your information"],
+        "cc": ["the team", "for information"],
+        "fyi": ["as discussed", "please see below"],
+        "re": ["the quotation", "the submission", "your email"],
+        "dear": ["team", "all", "sir", "madam"],
+        "hi": ["team", "all", "there"],
+        "hello": ["team", "all", "there"],
+        "cheers": ["thanks"],
+    ]
+
+    /// High-traffic EN chains: after committing B following A, offer C
+    /// (e.g. looking → forward → to). Key = `Completions.key(A)|Completions.key(B)`.
+    private static let englishTrigrams: [String: [String]] = [
+        "looking|forward": ["to", "to your reply", "to hearing from you"],
+        "thank|you": ["very much", "for", "for your help", "for the update"],
+        "thanks|for": ["the update", "your help", "your confirmation", "your review"],
+        "let|me": ["know", "check", "confirm", "know if okay"],
+        "let|us": ["know", "know if okay", "confirm"],
+        "please|let": ["me know", "us know"],
+        "please|find": ["attached", "enclosed", "below"],
+        "find|attached": ["the file", "the drawing", "the quotation", "for your review"],
+        "as|per": ["request", "discussion", "email", "our call", "site instruction"],
+        "as|discussed": ["please proceed", "on site", "yesterday"],
+        "for|your": ["review", "information", "reference", "confirmation", "approval", "action"],
+        "have|a": ["great day", "look", "nice day"],
+        "have|received": ["with thanks", "your email", "the files"],
+        "hope|you": ["are well", "had a good weekend"],
+        "hope|this": ["helps", "finds you well"],
+        "feel|free": ["to", "to call", "to clarify"],
+        "talk|to": ["you soon", "you later"],
+        "get|back": ["to you", "to you shortly"],
+        "keep|you": ["posted", "updated"],
+        "will|be": ["there", "ready", "available", "in touch", "on site"],
+        "i'll|get": ["back to you", "it sorted"],
+        "we'll|get": ["back to you", "it sorted"],
+        "just|checking": ["in", "on the status", "if okay"],
+        "just|following": ["up", "up on"],
+        "following|up": ["on", "on the quotation", "on the submission"],
+        "looking|into": ["this", "the issue", "it"],
+        "awaiting|your": ["reply", "confirmation", "approval", "feedback"],
+        "pending|your": ["reply", "confirmation", "approval"],
+        "need|your": ["confirmation", "approval", "clarification"],
+        "kindly|advise": ["accordingly", "if any issue", "on the status"],
+        "kindly|confirm": ["receipt", "availability", "if okay"],
+        "could|you": ["please", "confirm", "advise", "check"],
+        "can|you": ["please", "confirm", "advise", "check"],
+        "would|you": ["please", "mind", "confirm"],
+        "see|you": ["tomorrow", "soon", "later", "on site"],
+        "on|site": ["tomorrow", "today", "walk", "inspection"],
+        "site|walk": ["tomorrow", "today", "completed"],
+        "for|approval": ["please", "as discussed"],
+        "under|review": ["internally", "will update"],
+        "in|progress": ["on site", "will update"],
+        "no|further": ["comments", "action", "issues"],
+        "sounds|good": ["to me", "thanks"],
+        "all|good": ["thanks", "on my side"],
+        "well|noted": ["thanks", "with thanks"],
+        "got|it": ["thanks", "will update"],
+        "best|regards": ["thanks"],
+        "kind|regards": ["thanks"],
     ]
 
     private init() {
@@ -152,9 +317,10 @@ final class SmartSuggester {
     }
 
     /// Next-word / phrase continuations after a committed word.
+    /// Blend (U4 MM / U4-EN): learned bigrams → language trigrams → builtin next-word map.
     /// - Parameters:
     ///   - previousWord: the word just committed
-    ///   - beforePrevious: optional word before that (enables MM trigram chains)
+    ///   - beforePrevious: optional word before that (enables trigram chains for MM and EN)
     func nextWordSuggestions(
         after previousWord: String,
         beforePrevious: String? = nil,
@@ -173,7 +339,8 @@ final class SmartSuggester {
             }
         }
 
-        if language == .burmese {
+        switch language {
+        case .burmese:
             // Trigram continuations for high-traffic chains (A → B → C).
             if let ante = beforePrevious?.trimmingCharacters(in: .whitespacesAndNewlines),
                !ante.isEmpty,
@@ -187,9 +354,18 @@ final class SmartSuggester {
                     out.append(Completion(title: w, suffix: w))
                 }
             }
-        } else if language == .english, let builtin = Self.englishNextWords[key.lowercased()] {
-            for w in builtin where out.count < limit && seen.insert(w.lowercased()).inserted {
-                out.append(Completion(title: w, suffix: w))
+        case .english:
+            if let ante = beforePrevious?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !ante.isEmpty,
+               let trigram = Self.englishTrigrams[Self.trigramKey(ante, key)] {
+                for w in trigram where out.count < limit && seen.insert(Completions.key(w)).inserted {
+                    out.append(Completion(title: w, suffix: w))
+                }
+            }
+            if let builtin = Self.englishNextWords[Completions.key(key)] {
+                for w in builtin where out.count < limit && seen.insert(Completions.key(w)).inserted {
+                    out.append(Completion(title: w, suffix: w))
+                }
             }
         }
         return out
