@@ -250,6 +250,59 @@ import Foundation
                   ))
         }
 
+        // --- B2: work-vocab / typo quality under U7 blend (no learning rewrite) ---
+        do {
+            let s = SmartSuggester.shared
+            // Typo correction still appears ahead of work-vocab prefix fill.
+            let titles = s.englishSuggestions(
+                wordPrefix: "recieve",
+                previousWord: nil,
+                learned: [],
+                limit: 5
+            ).map(\.title)
+            check("b2 recieve → receive", titles.contains("receive"), "\(titles)")
+
+            // Ranked work vocab surfaces engineering terms for short prefixes.
+            let eng = s.englishSuggestions(
+                wordPrefix: "engin",
+                previousWord: nil,
+                learned: [],
+                limit: 5
+            ).map { $0.title.lowercased() }
+            check("b2 engin → engineering", eng.contains("engineering"), "\(eng)")
+
+            // Context-ranked learned still wins over work vocab for same prefix.
+            let personal = "engineeringxyz"
+            let blended = s.englishSuggestions(
+                wordPrefix: "engin",
+                previousWord: "please",
+                learned: [personal],
+                limit: 5
+            ).map { $0.title.lowercased() }
+            check("b2 learned outranks engineering work vocab",
+                  blended.first == personal, "\(blended)")
+            check("b2 engineering still fills after learned",
+                  blended.contains("engineering"), "\(blended)")
+
+            // Friendlier typed threshold for curated work words.
+            var store = LearnedWords()
+            let now = Date()
+            store.record("ductwork", language: .english, typed: true, at: now)
+            store.record("ductwork", language: .english, typed: true, at: now)
+            let promoted = store.ranked(for: .english, at: now)
+            check("b2 ductwork promotes after 2 typed uses",
+                  promoted.contains("ductwork"), "\(promoted)")
+
+            var rare = LearnedWords()
+            rare.record("xyzzyplugh", language: .english, typed: true, at: now)
+            rare.record("xyzzyplugh", language: .english, typed: true, at: now)
+            check("b2 rare word still gated at 2 typed uses",
+                  !rare.ranked(for: .english, at: now).contains("xyzzyplugh"), "")
+            rare.record("xyzzyplugh", language: .english, typed: true, at: now)
+            check("b2 rare word promotes after 3 typed uses",
+                  rare.ranked(for: .english, at: now).contains("xyzzyplugh"), "")
+        }
+
         precondition(fails == 0, "\(fails) learning test(s) failed")
         print("All learning tests passed")
     }

@@ -28,13 +28,13 @@ struct LearnedWords: Codable {
 
     /// Typed-only words must reach this many uses before they appear as suggestions.
     /// Myanmar uses 2 (unspaced personal phrases appear quickly); English keeps 2 for
-    /// everyday allowlist words and 3 otherwise.
+    /// everyday + curated work/engineering allowlist words (B2) and 3 otherwise.
     static func requiredTypedUses(for word: String, language: Language) -> Int {
         switch language {
         case .burmese:
             return 2
         case .english:
-            return Completions.isEverydayEnglish(word) ? 2 : 3
+            return Completions.isPreferredEnglish(word) ? 2 : 3
         }
     }
 

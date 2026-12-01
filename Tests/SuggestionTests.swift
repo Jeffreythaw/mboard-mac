@@ -46,6 +46,88 @@ import Foundation
         check("en typo still offered beside unrelated learned",
               tehKeep.contains("the"), "\(tehKeep)")
 
+        // --- B2 / U7+: work vocab, typos, contractions under the U7 blend ---
+        check("b2 typo map seperate→separate",
+              Completions.commonEnglishTypoCorrection(for: "seperate") == "separate", "")
+        check("b2 typo map maintainance→maintenance",
+              Completions.commonEnglishTypoCorrection(for: "maintainance") == "maintenance", "")
+        check("b2 typo map quotion→quotation",
+              Completions.commonEnglishTypoCorrection(for: "quotion") == "quotation", "")
+        check("b2 typo map tommorow→tomorrow",
+              Completions.commonEnglishTypoCorrection(for: "tommorow") == "tomorrow", "")
+        check("b2 contraction dont→don't",
+              Completions.englishContraction(for: "dont") == "don't", "")
+        check("b2 contraction mustve→must've",
+              Completions.englishContraction(for: "mustve") == "must've", "")
+        check("b2 ambiguous wont is not forced",
+              Completions.englishContraction(for: "wont") == nil, "")
+
+        let sep = s.englishSuggestions(wordPrefix: "seperate", previousWord: nil, learned: []).map(\.title)
+        check("b2 seperate offers separate replace", sep.contains("separate"), "\(sep)")
+        let maint = s.englishSuggestions(wordPrefix: "maintainance", previousWord: nil, learned: []).map(\.title)
+        check("b2 maintainance offers maintenance", maint.contains("maintenance"), "\(maint)")
+
+        let chill = s.englishSuggestions(wordPrefix: "chill", previousWord: nil, learned: []).map(\.title)
+        check("b2 chill → chiller work vocab", chill.contains("chiller"), "\(chill)")
+        let comm = s.englishSuggestions(wordPrefix: "commis", previousWord: nil, learned: []).map(\.title)
+        check("b2 commis → commissioning",
+              comm.contains(where: { $0.lowercased().hasPrefix("commis") }), "\(comm)")
+        let setp = s.englishSuggestions(wordPrefix: "setp", previousWord: nil, learned: []).map(\.title)
+        check("b2 setp → setpoint", setp.contains("setpoint"), "\(setp)")
+        let shop = s.englishSuggestions(wordPrefix: "shopd", previousWord: nil, learned: []).map(\.title)
+        check("b2 shopd → shopdrawing(s)",
+              shop.contains(where: { $0.lowercased().hasPrefix("shopdraw") }), "\(shop)")
+
+        // Work-vocab rankScore: shorter added length preferred for the same prefix.
+        let ductingScore = Completions.englishWorkRankScore("ducting", prefix: "duc")
+        let ductworkScore = Completions.englishWorkRankScore("ductwork", prefix: "duc")
+        check("b2 work rank ducting <= ductwork",
+              ductingScore <= ductworkScore, "ducting=\(ductingScore) ductwork=\(ductworkScore)")
+        let rankedDuc = Completions.rankedWorkEnglish(prefix: "duc", limit: 5)
+        check("b2 rankedWorkEnglish duc includes ductwork",
+              rankedDuc.contains("ductwork"), "\(rankedDuc)")
+        check("b2 rankedWorkEnglish prefers shorter when tied on prefix",
+              rankedDuc.first.map { Completions.englishWorkRankScore($0, prefix: "duc") }
+                == rankedDuc.map { Completions.englishWorkRankScore($0, prefix: "duc") }.min(),
+              "\(rankedDuc)")
+        check("b2 work English allowlist recognizes ductwork",
+              Completions.isWorkEnglish("ductwork"), "")
+        check("b2 preferred English includes work vocab",
+              Completions.isPreferredEnglish("commissioning"), "")
+        check("b2 preferred English includes everyday",
+              Completions.isPreferredEnglish("please"), "")
+
+        // Under U7 blend: typo replace still outranks work-vocab fill for a typo prefix.
+        let tehOrder = s.englishSuggestions(wordPrefix: "teh", previousWord: nil, learned: [], limit: 5)
+        if let theIdx = tehOrder.firstIndex(where: { $0.title.lowercased() == "the" }) {
+            let firstWorkIdx = tehOrder.firstIndex(where: {
+                Completions.isWorkEnglish($0.title) && $0.title.lowercased() != "the"
+            })
+            check("b2 typo the before unrelated work vocab",
+                  firstWorkIdx.map { theIdx < $0 } ?? true, "\(tehOrder.map(\.title))")
+        } else {
+            check("b2 typo the present for teh", false, "\(tehOrder.map(\.title))")
+        }
+
+        // Learned still outranks expanded work vocab (U7 invariant; B2 must not regress).
+        let learnedWinB2 = "chillerxyz"
+        let chillBlend = s.englishSuggestions(
+            wordPrefix: "chill",
+            previousWord: nil,
+            learned: [learnedWinB2],
+            limit: 5
+        ).map(\.title)
+        check("b2 learned still outranks work vocab",
+              chillBlend.first?.lowercased() == learnedWinB2, "\(chillBlend)")
+        check("b2 work vocab still fills after learned",
+              chillBlend.contains("chiller"), "\(chillBlend)")
+
+        // Typed threshold: work/engineering words promote at 2 uses (B2).
+        check("b2 work vocab typed threshold 2",
+              LearnedWords.requiredTypedUses(for: "ductwork", language: .english) == 2, "")
+        check("b2 rare word typed threshold 3",
+              LearnedWords.requiredTypedUses(for: "xyzzyplugh", language: .english) == 3, "")
+
         // Burmese
         for p in ["မ", "ကျေး", "အဆင်", "စစ်", "ပြ"] {
             let r = s.burmeseSuggestions(before: p, previousWord: nil, learned: []).map(\.title)
