@@ -510,32 +510,73 @@ enum Completions {
     static func isEverydayEnglish(_ word: String) -> Bool { everydayEnglish.contains(key(word)) }
 
     // Everyday & office/work phrases take precedence over the alphabetical word-break dictionary.
+    // U3: keep chat/office speech forms first; list order is a soft prior among equal-rank matches.
     private static let conversational = """
-    မင်္ဂလာပါ မင်္ဂလာ မြန်မာ မြန်မာစာ မြန်မာနိုင်ငံ မနက်ဖြန် မနက်ခင်း မသိသေးဘူး မရသေးဘူး မဟုတ်ဘူး မလိုပါဘူး မေးချင်လို့ပါ
-    ကျေးဇူးတင်ပါတယ် ကျေးဇူးပါ ကျွန်တော် ကျွန်မ ကျောင်း ကျောင်းသား ကျန်းမာရေး ကောင်းပါတယ် ကောင်းတယ် ကိစ္စမရှိပါဘူး ကူညီပေးပါ ကုမ္ပဏီ ကွန်ပျူတာ
-    ခဏစောင့်ပါ ခဏလေး ခင်ဗျာ ခွင့်ပြုပါ ချက်ချင်း ချိတ်ဆက်ပေးပါ
-    ဂရုစိုက်ပါ ဂုဏ်ယူပါတယ်
-    ငါ ငါ့ကို ငါတို့ ငွေပေးချေမှု ငွေစာရင်း
-    စာ စာအုပ် စာရင်း စာချုပ် စာရွက်စာတမ်း စစ်ဆေးပေးပါ စစ်ကြည့်ပေးပါ စောင့်ပေးပါ စောင့်နေတယ် စားပြီးပြီလား စားပြီးပြီ စကားပြော စီစဉ်ပေးပါ ဈေးနှုန်း
-    ဆက်သွယ်ပေးပါ ဆောင်ရွက်ပေးပါ ဆွေးနွေးချင်ပါတယ် ဆရာ ဆိုင်
-    ညနေ ညီလေး ညှိနှိုင်းပေးပါ
-    တောင်းပန်ပါတယ် တစ်ချက်ကြည့်ပေးပါ တင်ပြအပ်ပါတယ် တိုက်စစ်ပေးပါ တာဝန် တနင်္လာနေ့ တနင်္ဂနွေနေ့
-    ထည့်ပေးပါ ထပ်ပို့ပေးပါ ထင်ပါတယ် ထုတ်ပေးပါ ထမင်းစားပြီးပြီလား
-    ဒီနေ့ ဒီည ဒီမှာ ဒါပေမဲ့ ဒါဆိုရင် ဒီအတိုင်းပဲ
-    နေကောင်းလား နေကောင်းပါတယ် နားလည်ပါတယ် နောက်မှ နောက်မှပြောမယ် နိုင်ငံ နည်းပညာ နှစ်သစ်
-    ပါ ပါတယ် ပေးပါ ပို့ပေးပါ ပို့ထားပါတယ် ပြီးပြီ ပြီးရင်ပြောမယ် ပြင်ပေးပါ ပြန်ပို့ပေးပါ ပြန်ပြောမယ် ပြန်ခေါ်မယ် ပြန်လာပြီ ပြန်တွေ့မယ် ပြဿနာ
-    ဖုန်းဆက်မယ် ဖိုင်ပို့ပေးပါ ဖျက်ပေးပါ ဖတ်ကြည့်ပေးပါ ဖွင့်ပေးပါ
-    ဘယ်မှာလဲ ဘယ်တော့လဲ ဘယ်အချိန်လဲ ဘယ်လောက်လဲ ဘယ်လိုလဲ ဘာလုပ်နေလဲ ဘာဖြစ်လို့လဲ
-    ယနေ့ ယခု ယူလာပေးပါ
-    ရပါတယ် ရတယ် ရောက်ပြီလား ရောက်ပြီ ရောက်တော့မယ် ရန်ကုန် ရုံး ရက်စွဲ ရွေးပေးပါ ရေးပေးပါ
-    လုပ်ပေးပါ လိုအပ်ပါတယ် လက်ခံရရှိပါတယ် လောလောဆယ် လာနေပြီ လာတော့မယ် လုံးဝ လွယ်ကူပါတယ် လျှောက်လွှာ
-    ဝမ်းသာပါတယ် ဝယ်ယူရန် ဝန်ထမ်း
-    သိပါပြီ သဘောတူပါတယ် သဘောပေါက်ပြီ သတိရတယ် သတင်း သူငယ်ချင်း သုံးကြည့်ပါ သွားမယ် သေချာပါတယ် သတ်မှတ်ချက်
-    ဟုတ်ကဲ့ ဟုတ်ပါတယ် ဟုတ်တယ် ဟိုမှာ
-    အဆင်ပြေပါတယ် အဆင်ပြေလား အဆင်ပြေတယ် အကြောင်းပြန်ပေးပါ အတည်ပြုပေးပါ အခု အခုပဲ အလုပ် အိမ် အိမ်ပြန်ရောက်ပြီ အချိန် အစည်းအဝေး အချက်အလက် အကူအညီ အရမ်းကောင်းတယ် အားလုံး
+    မင်္ဂလာပါ မင်္ဂလာ မြန်မာ မြန်မာစာ မြန်မာနိုင်ငံ မနက်ဖြန် မနက်ခင်း မသိသေးဘူး မရသေးဘူး
+    မဟုတ်ဘူး မလိုပါဘူး မေးချင်လို့ပါ ကျေးဇူးတင်ပါတယ် ကျေးဇူးပါ ကျွန်တော် ကျွန်မ ကျောင်း
+    ကျောင်းသား ကျန်းမာရေး ကောင်းပါတယ် ကောင်းတယ် ကိစ္စမရှိပါဘူး ကူညီပေးပါ ကုမ္ပဏီ ကွန်ပျူတာ
+    ခဏစောင့်ပါ ခဏလေး ခင်ဗျာ ခွင့်ပြုပါ ချက်ချင်း ချိတ်ဆက်ပေးပါ ဂရုစိုက်ပါ ဂုဏ်ယူပါတယ် ငါ
+    ငါ့ကို ငါတို့ ငွေပေးချေမှု ငွေစာရင်း စာ စာအုပ် စာရင်း စာချုပ် စာရွက်စာတမ်း စစ်ဆေးပေးပါ
+    စစ်ကြည့်ပေးပါ စောင့်ပေးပါ စောင့်နေတယ် စားပြီးပြီလား စားပြီးပြီ စကားပြော စီစဉ်ပေးပါ
+    ဈေးနှုန်း ဆက်သွယ်ပေးပါ ဆောင်ရွက်ပေးပါ ဆွေးနွေးချင်ပါတယ် ဆရာ ဆိုင် ညနေ ညီလေး
+    ညှိနှိုင်းပေးပါ တောင်းပန်ပါတယ် တစ်ချက်ကြည့်ပေးပါ တင်ပြအပ်ပါတယ် တိုက်စစ်ပေးပါ တာဝန်
+    တနင်္လာနေ့ တနင်္ဂနွေနေ့ ထည့်ပေးပါ ထပ်ပို့ပေးပါ ထင်ပါတယ် ထုတ်ပေးပါ ထမင်းစားပြီးပြီလား ဒီနေ့
+    ဒီည ဒီမှာ ဒါပေမဲ့ ဒါဆိုရင် ဒီအတိုင်းပဲ နေကောင်းလား နေကောင်းပါတယ် နားလည်ပါတယ် နောက်မှ
+    နောက်မှပြောမယ် နိုင်ငံ နည်းပညာ နှစ်သစ် ပါ ပါတယ် ပေးပါ ပို့ပေးပါ ပို့ထားပါတယ် ပြီးပြီ
+    ပြီးရင်ပြောမယ် ပြင်ပေးပါ ပြန်ပို့ပေးပါ ပြန်ပြောမယ် ပြန်ခေါ်မယ် ပြန်လာပြီ ပြန်တွေ့မယ် ပြဿနာ
+    ဖုန်းဆက်မယ် ဖိုင်ပို့ပေးပါ ဖျက်ပေးပါ ဖတ်ကြည့်ပေးပါ ဖွင့်ပေးပါ ဘယ်မှာလဲ ဘယ်တော့လဲ
+    ဘယ်အချိန်လဲ ဘယ်လောက်လဲ ဘယ်လိုလဲ ဘာလုပ်နေလဲ ဘာဖြစ်လို့လဲ ယနေ့ ယခု ယူလာပေးပါ ရပါတယ် ရတယ်
+    ရောက်ပြီလား ရောက်ပြီ ရောက်တော့မယ် ရန်ကုန် ရုံး ရက်စွဲ ရွေးပေးပါ ရေးပေးပါ လုပ်ပေးပါ
+    လိုအပ်ပါတယ် လက်ခံရရှိပါတယ် လောလောဆယ် လာနေပြီ လာတော့မယ် လုံးဝ လွယ်ကူပါတယ် လျှောက်လွှာ
+    ဝမ်းသာပါတယ် ဝယ်ယူရန် ဝန်ထမ်း သိပါပြီ သဘောတူပါတယ် သဘောပေါက်ပြီ သတိရတယ် သတင်း သူငယ်ချင်း
+    သုံးကြည့်ပါ သွားမယ် သေချာပါတယ် သတ်မှတ်ချက် ဟုတ်ကဲ့ ဟုတ်ပါတယ် ဟုတ်တယ် ဟိုမှာ အဆင်ပြေပါတယ်
+    အဆင်ပြေလား အဆင်ပြေတယ် အကြောင်းပြန်ပေးပါ အတည်ပြုပေးပါ အခု အခုပဲ အလုပ် အိမ် အိမ်ပြန်ရောက်ပြီ
+    အချိန် အစည်းအဝေး အချက်အလက် အကူအညီ အရမ်းကောင်းတယ် အားလုံး မင်္ဂလာပါခင်ဗျာ မင်္ဂလာပါရှင်
+    မနက်ဖြန်တွေ့မယ် မရှိပါဘူး မရနိုင်ပါဘူး ကျေးဇူးအများကြီးတင်ပါတယ် ကျေးဇူးတင်ပါတယ်ခင်ဗျာ
+    ကျေးဇူးပြု၍ ချက်ချင်းပို့ပေးပါ ငွေလွှဲ ငွေပမာဏ စကားဝှက် စောင့်နေပါတယ် စောင့်ဆိုင်းပေးပါ
+    ဆော့ဖ်ဝဲ ညနေမှာ တောင်းပန်ပါတယ်နော် ဒက်ဒလိုင်း နေကြကောင်းလား နားလည်ပါပြီ နောက်မှဆက်ပြောမယ်
+    ပြင်ဆင်ပေးပါ ပရောဂျက် ဖုန်းနံပါတ် ဖတ်ပြီးပါပြီ ဘာတွေလုပ်နေလဲ မှတ်သားထားပါတယ် ယနေ့ည
+    ရနိုင်ပါတယ် ရောက်နေပါတယ် ရုံးခန်း လုပ်ဆောင်ပေးပါ လိပ်စာ လာနေပါတယ် သိမ်းပေးပါ သွားတော့မယ်
+    သွားနေပါတယ် ရှာပေးပါ ဟုတ်ကဲ့ခင်ဗျာ ဟုတ်ကဲ့ရှင် အတည်ပြုပါတယ် အလုပ်ချိန် အားလုံးကောင်းရဲ့လား
+    အကောင့် အီးမေးလ် အပ်ဒိတ် အိုကေ အိုကေပါ
     """.split(whereSeparator: \.isWhitespace).map(String.init)
 
     private static let conversationalWords = Set(conversational)
+    private static let conversationalOrder: [String: Int] = {
+        Dictionary(uniqueKeysWithValues: conversational.enumerated().map { ($0.element, $0.offset) })
+    }()
+
+    /// Lower is better. Used by headless U3 tests and conversational match ordering.
+    static func burmeseConversationalRankScore(_ word: String, prefix: String) -> Int {
+        conversationalRankScore(word, prefixLen: prefix.unicodeScalars.count)
+    }
+
+    /// Lower is better. Dictionary remainder scoring after conversational / learned blend.
+    static func burmeseDictionaryRankScore(_ word: String, prefix: String) -> Int {
+        BurmeseWordList.rankScore(word, prefixLen: prefix.unicodeScalars.count)
+    }
+
+    static func isConversationalBurmese(_ word: String) -> Bool {
+        conversationalWords.contains(word)
+    }
+
+    /// Prefer short speech-like completions; list order breaks ties for equal score.
+    private static func conversationalRankScore(_ word: String, prefixLen: Int) -> Int {
+        let scalars = word.unicodeScalars.count
+        let added = max(1, scalars - prefixLen)
+        var score = added
+        // Mild preference for everyday spoken endings over long noun phrases.
+        if word.hasSuffix("ပါတယ်") || word.hasSuffix("တယ်") || word.hasSuffix("လား")
+            || word.hasSuffix("ဘူး") || word.hasSuffix("မယ်") || word.hasSuffix("ပါပြီ")
+            || word.hasSuffix("ပါ") || word.hasSuffix("နော်") {
+            score -= 2
+        }
+        // Short prefixes should not flood with long office compounds first.
+        if prefixLen <= 2, scalars > 10 {
+            score += (scalars - 10)
+        }
+        return score
+    }
 
     static func englishPrefix(in text: String) -> String {
         let tail = text.reversed().prefix(while: EnglishToken.part).reversed()
@@ -621,7 +662,17 @@ enum Completions {
                 for word in english where result.count < limit { add(word) }
                 for word in apple where result.count < limit { add(word) }
             } else {
-                for word in conversational where result.count < limit { add(word) }
+                // U3: score conversational hits (speech endings / short forms), then dict remainder.
+                let prefixLen = prefix.unicodeScalars.count
+                let conversationalHits = conversational.filter {
+                    key($0).utf8.starts(with: needle.utf8) && key($0) != needle
+                }.sorted { a, b in
+                    let sa = conversationalRankScore(a, prefixLen: prefixLen)
+                    let sb = conversationalRankScore(b, prefixLen: prefixLen)
+                    if sa != sb { return sa < sb }
+                    return (conversationalOrder[a] ?? Int.max) < (conversationalOrder[b] ?? Int.max)
+                }
+                for word in conversationalHits where result.count < limit { add(word) }
                 if result.count < limit {
                     for word in BurmeseWordList.shared.matches(prefix, limit: limit + 1) { add(word) }
                 }
@@ -680,16 +731,23 @@ private struct BurmeseWordList {
         return Array(ranked.prefix(limit).map(\.element))
     }
 
-    private static func rankScore(_ word: String, prefixLen: Int) -> Int {
+    /// Lower is better. Tuned in U3 so short spoken forms beat long citation glosses.
+    static func rankScore(_ word: String, prefixLen: Int) -> Int {
         let scalars = word.unicodeScalars.count
         let added = max(1, scalars - prefixLen)
         var penalty = added
-        // Penalize formal dictionary citation endings ("...သည်", "...သော") when shorter natural words exist
-        if scalars > 6 && (word.hasSuffix("သည်") || word.hasSuffix("သော") || word.hasSuffix("ခြင်း")) {
-            penalty += 12
+        // Progressive length: long dictionary tails should sink quickly.
+        if added > 4 { penalty += (added - 4) * 2 }
+        if added > 8 { penalty += (added - 8) * 3 }
+        // Formal / literary citation endings ("...သည်", "...သော", …).
+        if scalars > 5 {
+            let formalSuffixes = ["သည်", "သော", "ခြင်း", "၏", "၍", "နှင့်", "သော်", "မည်"]
+            if formalSuffixes.contains(where: { word.hasSuffix($0) }) {
+                penalty += 18
+            }
         }
-        if scalars > 14 {
-            penalty += (scalars - 14) * 2
+        if scalars > 12 {
+            penalty += (scalars - 12) * 3
         }
         return penalty
     }

@@ -149,13 +149,14 @@ final class SmartSuggester {
         return out
     }
 
-    /// Myanmar suggestion blend (U1 / Phase A1):
+    /// Myanmar suggestion blend (U1 learning + U3 conversational/dict ranking):
     /// 1. Learned words already sorted by `LearnedWords.ranking` —
     ///    predecessor context first, then decayed weight (picks accumulate faster than typed).
     /// 2. Personal bigram prefix hits for `previousWord` (count order).
-    /// 3. Conversational allowlist (`Completions.matches` without re-injecting learned).
-    /// 4. Dictionary `rankScore` remainder from `BurmeseWords.txt`.
+    /// 3. Conversational allowlist (`Completions.matches` speech-ranked; no learned re-inject).
+    /// 4. Dictionary `rankScore` remainder from `BurmeseWords.txt` (citation endings sunk).
     /// Callers should pass `learned` from `LearnedWordStore.ranking(for:previous:)`.
+    /// Learned always outranks raw conversational/dict for the same prefix (U1 / U3).
     func burmeseSuggestions(before: String, previousWord: String?, learned: [String], limit: Int = 5) -> [Completion] {
         var results: [Completion] = []
         var seen = Set<String>()
