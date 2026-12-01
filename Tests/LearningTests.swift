@@ -55,6 +55,12 @@ import Foundation
             en.record("morning", language: .english, previous: "good", at: now.addingTimeInterval(1))
             let enCtx = en.ranking(for: .english, previous: "best", at: now.addingTimeInterval(2)).words
             check("en with previous prefers associated next", enCtx.first == "regards", "\(enCtx)")
+
+            // Codex P2 regression: after sentence boundary, ranking must not keep the
+            // prior-word context bias (controller refreshes EN cache with previous: nil).
+            let enCleared = en.ranking(for: .english, previous: nil, at: now.addingTimeInterval(2)).words
+            check("en without previous drops context bias (recency wins)",
+                  enCleared.first == "morning", "\(enCleared)")
         }
 
         // --- Suggestion blend: learned ahead of conversational/dict ---
