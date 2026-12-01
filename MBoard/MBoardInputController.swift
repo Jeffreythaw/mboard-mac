@@ -18,7 +18,7 @@ final class MBoardInputController: IMKInputController {
     private var committedWordPrefix = ""
     private var englishWord = ""
     private var previousCompletedWord: String?
-    /// Word committed before `previousCompletedWord` (MM trigram phrase chains, U4).
+    /// Word committed before `previousCompletedWord` (MM/EN trigram phrase chains, U4 / U4-EN).
     private var antecedentCompletedWord: String?
     private var englishGeneration = 0
 
@@ -342,7 +342,13 @@ final class MBoardInputController: IMKInputController {
             CandidatesPanel.shared.hide()
             return
         }
-        let nexts = SmartSuggester.shared.nextWordSuggestions(after: prev, language: .english, limit: 5)
+        // Pass antecedent so EN trigram chains (U4-EN) can fire after two commits.
+        let nexts = SmartSuggester.shared.nextWordSuggestions(
+            after: prev,
+            beforePrevious: antecedentCompletedWord,
+            language: .english,
+            limit: 5
+        )
         guard !nexts.isEmpty else {
             CandidatesPanel.shared.hide()
             return
@@ -616,6 +622,10 @@ final class MBoardInputController: IMKInputController {
             SmartSuggester.shared.recordBigram(previous: previousCompletedWord, current: completion.title)
             rememberCompletedWord(completion.title)
             refreshLearnedWords()
+            // EN next-word only after Space (`scheduleEnglishNextWordCandidates`). Do not
+            // open it here: a mid-word/prefix accept has no delimiter, so a next pick would
+            // concatenate (look→looking + forward → lookingforward). See
+            // SmartSuggester.shouldOfferEnglishNextWordAfterCompletionAccept.
         } else {
             let textToInsert = finalizedText(composition.text) + completion.suffix
             composition = BurmeseComposition()

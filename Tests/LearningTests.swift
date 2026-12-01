@@ -152,6 +152,20 @@ import Foundation
                 check("trigram still fills after learned",
                       titles.contains("ပါတယ်"), "\(titles)")
             }
+
+            // B3 / U4-EN: learned EN bigrams outrank builtin trigram/phrase.
+            s.withBigramsForTesting([Completions.key("forward"): ["customnext": 5]]) {
+                let titles = s.nextWordSuggestions(
+                    after: "forward",
+                    beforePrevious: "looking",
+                    language: .english,
+                    limit: 5
+                ).map(\.title)
+                check("en learned next-word ahead of trigram/builtin",
+                      titles.first == "customnext", "\(titles)")
+                check("en trigram still fills after learned",
+                      titles.contains("to") || titles.contains("to your reply"), "\(titles)")
+            }
         }
 
         // --- U7: English blend — learned → bigram → work vocab ---
