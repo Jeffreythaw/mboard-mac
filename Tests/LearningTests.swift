@@ -104,6 +104,56 @@ import Foundation
         check("en everyday required uses == 2", LearnedWords.requiredTypedUses(for: "please", language: .english) == 2)
         check("en other required uses == 3", LearnedWords.requiredTypedUses(for: "ductwork", language: .english) == 3)
 
+        // --- U4: bigram cap / soft-decay / coalesce schedule (no disk) ---
+        do {
+            let s = SmartSuggester.shared
+            s.withBigramsForTesting([:]) {
+                for i in 0..<(SmartSuggester.maxNextWordsPerPrevious + 8) {
+                    s.recordBigram(previous: "ကျေးဇူး", current: "နောက်\(i)")
+                }
+                let bucket = s.bigramMapForTesting()[Completions.key("ကျေးဇူး")] ?? [:]
+                check("bigram next-per-prev capped",
+                      bucket.count <= SmartSuggester.maxNextWordsPerPrevious,
+                      "count=\(bucket.count)")
+                check("recordBigram schedules coalesced save (suppressed)",
+                      s.coalesceScheduleCountForTesting == SmartSuggester.maxNextWordsPerPrevious + 8,
+                      "\(s.coalesceScheduleCountForTesting)")
+            }
+
+            s.withBigramsForTesting([:]) {
+                for _ in 0..<(SmartSuggester.maxCountPerPair + 10) {
+                    s.recordBigram(previous: "အဆင်", current: "ပြေ")
+                }
+                let count = s.bigramMapForTesting()[Completions.key("အဆင်")]?["ပြေ"] ?? -1
+                check("bigram pair count capped",
+                      count <= SmartSuggester.maxCountPerPair, "count=\(count)")
+            }
+
+            // Soft-decay halves when total reaches trigger (without needing live record).
+            let heavy = ["က": 40, "ခ": 30]  // total 70 >= decayTriggerTotal 64
+            let decayed = SmartSuggester.softDecayBucketForTesting(heavy)
+            check("soft-decay halves heavy bucket",
+                  (decayed["က"] ?? 0) == 20 && (decayed["ခ"] ?? 0) == 15, "\(decayed)")
+            let light = ["က": 10, "ခ": 5]
+            let untouched = SmartSuggester.softDecayBucketForTesting(light)
+            check("soft-decay skips light bucket",
+                  untouched["က"] == 10 && untouched["ခ"] == 5, "\(untouched)")
+
+            // Learned bigrams still outrank builtin trigram/phrase for next-word.
+            s.withBigramsForTesting([Completions.key("ပြေ"): ["ကိုယ်ပိုင်": 5]]) {
+                let titles = s.nextWordSuggestions(
+                    after: "ပြေ",
+                    beforePrevious: "အဆင်",
+                    language: .burmese,
+                    limit: 5
+                ).map(\.title)
+                check("learned next-word ahead of trigram/builtin",
+                      titles.first == "ကိုယ်ပိုင်", "\(titles)")
+                check("trigram still fills after learned",
+                      titles.contains("ပါတယ်"), "\(titles)")
+            }
+        }
+
         precondition(fails == 0, "\(fails) learning test(s) failed")
         print("All learning tests passed")
     }

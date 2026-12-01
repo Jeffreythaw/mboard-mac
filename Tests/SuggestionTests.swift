@@ -41,6 +41,28 @@ import Foundation
         let next = s.nextWordSuggestions(after: "ကျေးဇူး", language: .burmese).map(\.title)
         check("my next after ကျေးဇူး", next.contains("တင်ပါတယ်"), "\(next)")
 
+        // --- U4: expanded MM phrase continuations + trigrams ---
+        let officeNext = s.nextWordSuggestions(after: "အီးမေးလ်", language: .burmese).map(\.title)
+        check("my next after အီးမေးလ်", officeNext.contains("ပို့ပေးပါ"), "\(officeNext)")
+        let goodNext = s.nextWordSuggestions(after: "ကောင်း", language: .burmese).map(\.title)
+        check("my next after ကောင်း",
+              goodNext.contains("ပါတယ်") || goodNext.contains("တယ်"), "\(goodNext)")
+        let trigram = s.nextWordSuggestions(
+            after: "ပြေ",
+            beforePrevious: "အဆင်",
+            language: .burmese
+        ).map(\.title)
+        check("my trigram အဆင်→ပြေ→ပါတယ်", trigram.contains("ပါတယ်"), "\(trigram)")
+        let trigramAlone = s.nextWordSuggestions(after: "ပြေ", language: .burmese).map(\.title)
+        check("my ပြေ alone still has builtin", trigramAlone.contains("ပါတယ်"), "\(trigramAlone)")
+        let hoteNext = s.nextWordSuggestions(
+            after: "ကဲ့",
+            beforePrevious: "ဟုတ်",
+            language: .burmese
+        ).map(\.title)
+        check("my trigram ဟုတ်→ကဲ့→ခင်ဗျာ",
+              hoteNext.contains("ခင်ဗျာ") || hoteNext.contains("ရှင်"), "\(hoteNext)")
+
         // --- U3: conversational / rankScore quality ---
         let asin = s.burmeseSuggestions(before: "အဆင်", previousWord: nil, learned: []).map(\.title)
         check("my အဆင် conversational first",
