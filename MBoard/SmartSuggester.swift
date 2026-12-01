@@ -120,56 +120,6 @@ final class SmartSuggester {
         "i'm": ["good", "on it", "available"],
     ]
 
-    // Built-in work, engineering, and everyday English vocabulary prioritized alongside NSSpellChecker
-    private static let workEnglishWords: [String] = [
-        "quotation", "variation", "schedule", "submission", "maintenance",
-        "engineering", "tender", "chiller", "ductwork", "compliance",
-        "approval", "regards", "attached", "attachment", "clarification",
-        "inspection", "commissioning", "specification", "drawing", "drawings",
-        "confirmation", "invoice", "purchase", "delivery", "singapore",
-        "tomorrow", "morning", "afternoon", "meeting", "received",
-        "acknowledgement", "accordingly", "approximately", "available", "immediately",
-        "necessary", "contractor", "subcontractor", "consultant", "architect",
-        "installation", "rectification", "certificate", "handover", "warranty",
-        "preventive", "progress", "report", "minutes", "proposal",
-        "agreement", "ventilation", "exhaust", "thermostat", "refrigerant",
-        "compressor", "condenser", "evaporator", "damper", "aircon",
-        "equipment", "coordination", "requirement", "requirements", "completed",
-        "pending", "updated", "revised", "estimate", "budget",
-        "project", "problem", "process", "provide", "please",
-        "business", "company", "customer", "client", "service",
-        "question", "request", "response", "reply", "review",
-        "document", "detail", "details", "design", "system",
-        "control", "contract", "check", "change", "continue",
-        "address", "account", "action", "advice", "advise",
-        "already", "always", "another", "answer", "arrange",
-        "because", "before", "between", "building", "better",
-        "follow", "following", "forward", "further", "finish",
-        "important", "include", "including", "information", "issue",
-        "location", "looking", "letter", "latest", "layout",
-        "manager", "material", "materials", "measure", "message",
-        "number", "needed", "normal", "notice", "nothing",
-        "office", "option", "order", "original", "otherwise",
-        "payment", "person", "phone", "photo", "planning",
-        "possible", "prepare", "present", "pressure", "pricing",
-        "quality", "quantity", "quickly", "quiet", "quarter",
-        "reason", "recent", "recommend", "record", "reference",
-        "regarding", "register", "release", "remain", "remember",
-        "request", "require", "required", "result", "return",
-        "safety", "sample", "second", "section", "select",
-        "separate", "several", "should", "simple", "single",
-        "situation", "solution", "someone", "something", "special",
-        "standard", "start", "status", "still", "structure",
-        "submit", "submitted", "success", "suggest", "suggestion",
-        "summary", "supplier", "support", "system", "technical",
-        "temperature", "testing", "thank", "thanks", "therefore",
-        "through", "together", "tonight", "total", "training",
-        "transfer", "trouble", "understand", "update", "urgent",
-        "usually", "verify", "version", "visit", "waiting",
-        "weather", "website", "weekend", "welcome", "whether",
-        "without", "working", "writing", "written", "yesterday",
-    ]
-
     private init() {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let dir = appSupport.appendingPathComponent("MBoard", isDirectory: true)
@@ -287,15 +237,17 @@ final class SmartSuggester {
         return results
     }
 
-    /// English suggestion blend (U7 — mirror Myanmar U1 learning depth):
+    /// English suggestion blend (U7 learning + B2 work-vocab / typo quality):
     /// 1. Learned words already sorted by `LearnedWords.ranking` —
     ///    predecessor context first, then decayed weight (picks > typed).
     /// 2. Personal bigram prefix hits for `previousWord` (count order; capped/decayed).
     /// 3. Completions.englishSuggestions: typos, contractions, joined phrases
     ///    (learned list still passed for known-word / personalCase gating).
-    /// 4. Work English vocab + NSSpellChecker remainder.
+    /// 4. Ranked work/engineering vocab (`Completions.rankedWorkEnglish`), then
+    ///    NSSpellChecker remainder.
     /// Callers should pass `learned` from `LearnedWordStore.ranking(for:previous:)`.
-    /// Learned always outranks bigrams and raw spellcheck for the same prefix.
+    /// Learned always outranks bigrams / typos / work vocab for the same prefix.
+    /// Typos & contractions outrank work vocab; work vocab outranks raw spellcheck.
     func englishSuggestions(
         wordPrefix: String,
         previousWord: String?,
@@ -324,9 +276,9 @@ final class SmartSuggester {
             guesses = spellChecker.guesses(forWordRange: range, in: wordPrefix, language: "en", inSpellDocumentWithTag: 0) ?? []
         }
 
-        // Merge work/engineering vocabulary matches ahead of generic completions
+        // B2: ranked work/engineering vocabulary ahead of generic spellcheck completions.
         let lower = wordPrefix.lowercased()
-        let workMatches = Self.workEnglishWords.filter { $0.hasPrefix(lower) && $0 != lower }
+        let workMatches = Completions.rankedWorkEnglish(prefix: wordPrefix, limit: max(limit * 2, 8))
         let combinedApple = workMatches + rawCompletions
 
         var results: [Completion] = []
@@ -373,7 +325,7 @@ final class SmartSuggester {
             }
         }
 
-        // 4. Fill up to `limit` from work vocab + NSSpellChecker.
+        // 4. Fill up to `limit` from ranked work vocab, then NSSpellChecker.
         for comp in combinedApple where results.count < limit {
             let cl = comp.lowercased()
             guard cl.hasPrefix(lower), seen.insert(cl).inserted else { continue }

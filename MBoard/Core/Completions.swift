@@ -457,26 +457,85 @@ enum Completions {
         return choices
     }
 
-    private static let commonTypos = ["teh": "the", "helo": "hello", "thier": "their",
-                                      "recieve": "receive", "adn": "and", "becuase": "because"]
+    // B2 / U7+: common office + engineering slips that should correct before work-vocab fill.
+    private static let commonTypos: [String: String] = [
+        "teh": "the", "helo": "hello", "thier": "their", "recieve": "receive",
+        "adn": "and", "becuase": "because", "becasue": "because", "becouse": "because",
+        "seperate": "separate", "seperated": "separated", "seperation": "separation",
+        "occured": "occurred", "occurence": "occurrence", "definately": "definitely",
+        "untill": "until", "accomodate": "accommodate", "accomodation": "accommodation",
+        "neccessary": "necessary", "necesary": "necessary", "sucess": "success",
+        "adress": "address", "enviroment": "environment", "enviromental": "environmental",
+        "lenght": "length", "wierd": "weird", "tommorow": "tomorrow", "tommorrow": "tomorrow",
+        "begining": "beginning", "freind": "friend", "goverment": "government",
+        "buisness": "business", "recomend": "recommend", "recomendation": "recommendation",
+        "maintainance": "maintenance", "maintanance": "maintenance",
+        "commisioning": "commissioning", "commision": "commission",
+        "specifcation": "specification", "specfication": "specification",
+        "equipement": "equipment", "equiptment": "equipment",
+        "quotion": "quotation", "quatation": "quotation", "qoutation": "quotation",
+        "acknowlege": "acknowledge", "acknowledement": "acknowledgement",
+        "aproval": "approval", "appoval": "approval", "avaliable": "available",
+        "immediatly": "immediately", "immediatelly": "immediately",
+        "refrigarant": "refrigerant", "refriderant": "refrigerant",
+        "temprature": "temperature", "tempature": "temperature",
+        "coodination": "coordination", "cordinate": "coordinate",
+        "responsability": "responsibility", "oppurtunity": "opportunity",
+        "schedual": "schedule", "shedule": "schedule", "scheduel": "schedule",
+        "attachement": "attachment", "attachmant": "attachment",
+        "refering": "referring", "prefered": "preferred", "transfered": "transferred",
+        "instalation": "installation", "installtion": "installation",
+        "rectifcation": "rectification", "warrenty": "warranty",
+        "complience": "compliance", "complaince": "compliance",
+        "submision": "submission", "submittion": "submission",
+        "variaton": "variation", "vairation": "variation",
+        "engeneering": "engineering", "enginering": "engineering",
+        "contracter": "contractor", "subcontracter": "subcontractor",
+        "architecht": "architect", "architech": "architect",
+        "reciept": "receipt", "recievd": "received", "recieved": "received",
+        "foward": "forward", "follwing": "following", "infomation": "information",
+        "docuement": "document", "documnet": "document",
+        "proejct": "project", "porject": "project",
+        "udpate": "update", "upadte": "update",
+        "reivew": "review", "reveiw": "review",
+        "responce": "response", "reponse": "response",
+        "calender": "calendar", "collegue": "colleague", "colleage": "colleague",
+        "convienence": "convenience", "convience": "convenience",
+        "appriciate": "appreciate", "apprecate": "appreciate",
+        "singaproe": "singapore", "singpore": "singapore",
+    ]
 
     // Removing one apostrophe gives an exact lookup, even if UIKit considers
     // the typed form valid or the installed spelling dictionary is unavailable.
     private static let contractions = Dictionary(uniqueKeysWithValues: """
         I'm I've I'll I'd you're you've you'll you'd we're we've we'll we'd they're they've they'll they'd
-        he's he'll he'd she's she'll she'd it's it'll it'd that's that'll that'd there's there'll there'd
-        what's who's how's let's isn't aren't wasn't weren't don't doesn't didn't can't couldn't won't
-        wouldn't shouldn't haven't hasn't hadn't mustn't needn't could've would've should've might've y'all
+        he's he'll he'd she's she'll she'd it's it'll that'd that's that'll there'd there's there'll
+        what's what'll who'd who's how's how'd let's isn't aren't wasn't weren't don't doesn't didn't
+        can't couldn't won't wouldn't shouldn't haven't hasn't hadn't mustn't needn't
+        could've would've should've might've must've y'all ain't o'clock
         """.split(whereSeparator: \.isWhitespace).map {
             (key(String($0)).replacingOccurrences(of: "'", with: ""), String($0))
         })
     private static let ambiguousContractions: Set<String> = [
-        "ill", "id", "were", "well", "wed", "hell", "hed", "shell", "shed", "its", "lets", "cant", "wont", "hows", "whats"
+        "ill", "id", "were", "well", "wed", "hell", "hed", "shell", "shed", "its", "lets",
+        "cant", "wont", "hows", "whats", "whod", "aint",
     ]
 
     static func isCommonEnglishTypo(_ word: String) -> Bool {
         let spelling = key(word)
         return commonTypos[spelling] != nil || (contractions[spelling] != nil && !ambiguousContractions.contains(spelling))
+    }
+
+    /// Exact typo → correction mapping used by suggestion replace offers (B2 tests).
+    static func commonEnglishTypoCorrection(for word: String) -> String? {
+        commonTypos[key(word)]
+    }
+
+    /// Unambiguous contraction restore (apostrophe omitted), or nil when ambiguous / unknown.
+    static func englishContraction(for word: String) -> String? {
+        let spelling = key(word).replacingOccurrences(of: "'", with: "")
+        guard let form = contractions[spelling], !ambiguousContractions.contains(spelling) else { return nil }
+        return form
     }
 
     private static func isAdjacentSwap(_ input: String, _ guess: String) -> Bool {
@@ -497,17 +556,135 @@ enum Completions {
         }
     }
 
+    // Everyday chat + office forms. B2 expands this so typed promotion stays friendly
+    // for common EN without waiting for a third retype (see LearnedWords threshold).
     private static let english = """
     hello help helpful here home hope how good goodbye morning night nice next
     please thank thanks tomorrow today tonight time together there their then
     meeting message minutes much welcome weekend work working would what when
     where which will with without yes yesterday you your keyboard language
-    I'll I'm I've I'd don't didn't doesn't can't couldn't won't wouldn't
+    already always another answer arrange because before between better building
+    business company customer client service question request response reply review
+    document detail details design system control contract check change continue
+    address account action advice advise follow following forward further finish
+    important include including information issue location looking letter latest
+    manager material materials measure number needed normal notice nothing office
+    option order original otherwise payment person phone photo planning possible
+    prepare present pressure pricing quality quantity quickly reason recent
+    recommend record reference regarding register release remain remember require
+    required result return safety sample second section select separate several
+    should simple single situation solution someone something special standard
+    start status still structure submit submitted success suggest suggestion
+    summary support technical testing thank therefore through total training
+    transfer trouble understand update urgent usually verify version visit waiting
+    weather website whether writing written singapore colleague calendar deadline
+    appreciate convenience available immediately necessary project problem process
+    provide I'll I'm I've I'd don't didn't doesn't can't couldn't won't wouldn't
     you're we're they're that's there's let's isn't aren't wasn't
     """.split(whereSeparator: \.isWhitespace).map(String.init)
 
     private static let everydayEnglish = Set(english.map(key))
     static func isEverydayEnglish(_ word: String) -> Bool { everydayEnglish.contains(key(word)) }
+
+    // Work / engineering / MEP / tender vocabulary (B2). List order is a soft prior
+    // among equal rankScore — keep high-traffic office & site terms earlier.
+    static let workEnglishWords: [String] = {
+        let curated = """
+        quotation variation schedule submission maintenance engineering tender
+        chiller ductwork compliance approval regards attached attachment clarification
+        inspection commissioning specification drawing drawings confirmation invoice
+        purchase delivery singapore tomorrow morning afternoon meeting received
+        acknowledgement accordingly approximately available immediately necessary
+        contractor subcontractor consultant architect installation rectification
+        certificate handover warranty preventive progress report minutes proposal
+        agreement ventilation exhaust thermostat refrigerant compressor condenser
+        evaporator damper aircon equipment coordination requirement requirements
+        completed pending updated revised estimate budget project problem process
+        provide please business company customer client service question request
+        response reply review document detail details design system control contract
+        check change continue address account action advice advise already always
+        another answer arrange because before between building better follow
+        following forward further finish important include including information
+        issue location looking letter latest layout manager material materials
+        measure message number needed normal notice nothing office option order
+        original otherwise payment person phone photo planning possible prepare
+        present pressure pricing quality quantity quickly quiet quarter reason
+        recent recommend record reference regarding register release remain
+        remember require required result return safety sample second section
+        select separate several should simple single situation solution someone
+        something special standard start status still structure submit submitted
+        success suggest suggestion summary supplier support technical temperature
+        testing thank thanks therefore through together tonight total training
+        transfer trouble understand update urgent usually verify version visit
+        waiting weather website weekend welcome whether without working writing
+        written yesterday airside waterside riser plenum diffuser ahu vrf bms
+        scada setpoint ducting insulation firestop firestopping penetrations
+        shopdrawing shopdrawings asbuilt methodstatement remittance receipt
+        colleague calendar deadline followup asap regarding kindly appreciate
+        convenience invoicing procurement logistics scaffolding formwork excavation
+        airhandling chilled piping valve strainer pumps fancoil grille louvre
+        electrical mechanical plumbing fireprotection lighting switchboard
+        distribution trunking earthing authoritysubmission sitewalk walkthrough
+        snaglist punchlist defect defects liability retention provisional contingency
+        billofquantities boq rfi rfq ncr extensionoftime eot liquidated damages
+        assessment submittal surveyor nominated malaysia indonesia myanmar bangkok
+        monday tuesday wednesday thursday friday saturday sunday
+        january february march april june july august september october november december
+        attachments clarifications inspections manuals claim claims
+        """.split(whereSeparator: \.isWhitespace).map(String.init)
+        var seen = Set<String>()
+        var ordered: [String] = []
+        for word in curated {
+            let k = key(word)
+            guard k.count >= 2, k.allSatisfy(\.isLetter), seen.insert(k).inserted else { continue }
+            ordered.append(word)
+        }
+        return ordered
+    }()
+
+    private static let workEnglishSet = Set(workEnglishWords.map(key))
+    private static let workEnglishOrder: [String: Int] = {
+        Dictionary(uniqueKeysWithValues: workEnglishWords.enumerated().map { (key($0.element), $0.offset) })
+    }()
+
+    static func isWorkEnglish(_ word: String) -> Bool { workEnglishSet.contains(key(word)) }
+
+    /// Everyday chat allowlist or curated work/engineering vocab — friendlier typed threshold.
+    static func isPreferredEnglish(_ word: String) -> Bool {
+        isEverydayEnglish(word) || isWorkEnglish(word)
+    }
+
+    /// Lower is better. Prefer shorter completions (added character count).
+    /// List order is **not** part of this score — `rankedWorkEnglish` applies it only
+    /// as a tie-breaker so earlier-listed terms cannot beat a one-letter-shorter match.
+    static func englishWorkRankScore(_ word: String, prefix: String) -> Int {
+        let needle = key(prefix)
+        let spelling = key(word)
+        guard spelling.hasPrefix(needle), spelling != needle else { return Int.max }
+        let added = max(1, spelling.count - needle.count)
+        var score = added
+        if added > 6 { score += (added - 6) }
+        if added > 10 { score += (added - 10) * 2 }
+        return score
+    }
+
+    /// Prefix matches from work vocab, ranked for the U7 step-4 fill (before raw spellcheck).
+    static func rankedWorkEnglish(prefix: String, limit: Int = 8) -> [String] {
+        let needle = key(prefix)
+        guard !needle.isEmpty else { return [] }
+        let hits = workEnglishWords.filter {
+            let k = key($0)
+            return k.hasPrefix(needle) && k != needle
+        }
+        let ranked = hits.sorted { a, b in
+            let sa = englishWorkRankScore(a, prefix: prefix)
+            let sb = englishWorkRankScore(b, prefix: prefix)
+            if sa != sb { return sa < sb }
+            // Tie-breaker only: earlier list entries win when length scores match.
+            return (workEnglishOrder[key(a)] ?? Int.max) < (workEnglishOrder[key(b)] ?? Int.max)
+        }
+        return Array(ranked.prefix(limit))
+    }
 
     // Everyday & office/work phrases take precedence over the alphabetical word-break dictionary.
     // U3: keep chat/office speech forms first; list order is a soft prior among equal-rank matches.
