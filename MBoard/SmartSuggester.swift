@@ -5,25 +5,96 @@ import Foundation
 final class SmartSuggester {
     static let shared = SmartSuggester()
 
+    /// Cap how often a single (previous → next) pair can grow. Soft-decay
+    /// still runs when a previous-key's total is large; this bound stops unbounded Int growth.
+    static let maxCountPerPair = 48
+    /// Max distinct next-words retained per previous word (weakest counts pruned).
+    static let maxNextWordsPerPrevious = 24
+    /// Max distinct previous-word keys retained overall.
+    static let maxPreviousKeys = 512
+    /// Soft-decay trigger: when a previous-key's summed counts reach this, halve entries.
+    static let decayTriggerTotal = 64
+    /// Coalesce rapid `recordBigram` calls into one disk write (~0.4s after last change).
+    static let saveDebounceNanoseconds: UInt64 = 400_000_000
+
     private let spellChecker = NSSpellChecker.shared
     private var bigrams: [String: [String: Int]] = [:]
     private let bigramURL: URL
+    private var pendingSaveTask: Task<Void, Never>?
+    private var diskWritesSuppressedForTesting = false
+    /// Counts schedule attempts while disk writes are suppressed (coalesce / record tests).
+    private(set) var coalesceScheduleCountForTesting = 0
 
-    // Built-in natural Burmese next-word / phrase continuations
+    // Built-in natural Burmese next-word / phrase continuations (U4 expanded).
     private static let burmeseNextWords: [String: [String]] = [
         "မင်္ဂလာ": ["ပါ", "နံနက်ခင်းပါ", "ညချမ်းပါ"],
-        "ကျေးဇူး": ["တင်ပါတယ်", "အများကြီးတင်ပါတယ်", "ပါပဲ"],
-        "အဆင်": ["ပြေပါတယ်", "ပြေလား", "ပြေရဲ့လား", "မပြေဘူး"],
-        "နေ": ["ကောင်းလား", "ကောင်းပါတယ်", "ကောင်းရဲ့လား"],
+        "မင်္ဂလာပါ": ["ခင်ဗျာ", "ရှင်"],
+        "ကျေးဇူး": ["တင်ပါတယ်", "အများကြီးတင်ပါတယ်", "ပါပဲ", "ပါ"],
+        "ကျေးဇူးတင်ပါတယ်": ["ခင်ဗျာ", "နော်"],
+        "အဆင်": ["ပြေပါတယ်", "ပြေလား", "ပြေတယ်", "ပြေရဲ့လား", "မပြေဘူး", "ပြေ"],
+        "ပြေ": ["ပါတယ်", "လား", "တယ်", "ရဲ့လား"],
+        "နေ": ["ကောင်းလား", "ကောင်းပါတယ်", "ကောင်းရဲ့လား", "ကြကောင်းလား"],
+        "နေကြ": ["ကောင်းလား"],
         "စစ်ဆေး": ["ပေးပါ", "ပြီးပါပြီ", "ကြည့်ပေးပါ"],
         "ပို့": ["ပေးပါ", "ထားပါတယ်", "ပြီးပါပြီ"],
         "လက်ခံ": ["ရရှိပါတယ်", "ပါတယ်"],
         "အကြောင်း": ["ပြန်ပေးပါ", "ကြားပေးပါ"],
         "အတည်": ["ပြုပေးပါ", "ပြုပါတယ်"],
-        "ဟုတ်": ["ကဲ့", "ပါတယ်", "တယ်"],
+        "အတည်ပြု": ["ပေးပါ", "ပါတယ်"],
+        "ဟုတ်": ["ကဲ့", "ပါတယ်", "တယ်", "ကဲ့ခင်ဗျာ", "ကဲ့ရှင်"],
         "ခဏ": ["စောင့်ပါ", "လေး"],
         "စား": ["ပြီးပြီလား", "ပြီးပြီ"],
         "သဘော": ["တူပါတယ်", "ပေါက်ပြီ"],
+        "ကူညီ": ["ပေးပါ", "ပေးပါဦး"],
+        "ဆက်သွယ်": ["ပေးပါ", "မယ်"],
+        "ပြန်": ["ပေးပါ", "ပြောမယ်", "ပို့ပေးပါ", "ခေါ်မယ်", "လာပြီ", "တွေ့မယ်"],
+        "နောက်မှ": ["ပြောမယ်", "ဆက်ပြောမယ်"],
+        "ပြီးရင်": ["ပြောမယ်"],
+        "မနက်ဖြန်": ["တွေ့မယ်"],
+        "ဘာ": ["လုပ်နေလဲ", "ဖြစ်လို့လဲ", "တွေလုပ်နေလဲ"],
+        "ဘယ်လို": ["လဲ", "နေလဲ"],
+        "ဘယ်": ["မှာလဲ", "တော့လဲ", "အချိန်လဲ", "လောက်လဲ"],
+        "ရောက်": ["ပြီလား", "ပြီ", "တော့မယ်", "နေပါတယ်"],
+        "လာ": ["နေပြီ", "တော့မယ်", "နေပါတယ်"],
+        "သွား": ["မယ်", "တော့မယ်", "နေပါတယ်"],
+        "လုပ်": ["ပေးပါ", "ဆောင်ပေးပါ"],
+        "ကြည့်": ["ပေးပါ", "ပါ"],
+        "ဖတ်": ["ကြည့်ပေးပါ", "ပြီးပါပြီ"],
+        "ပေး": ["ပါ", "လိုက်ပါ"],
+        "တောင်းပန်": ["ပါတယ်", "ပါတယ်နော်"],
+        "ဂုဏ်ယူ": ["ပါတယ်"],
+        "နားလည်": ["ပါတယ်", "ပါပြီ"],
+        "ဝမ်းသာ": ["ပါတယ်"],
+        "သေချာ": ["ပါတယ်"],
+        "လိုအပ်": ["ပါတယ်"],
+        "ရ": ["ပါတယ်", "တယ်", "နိုင်ပါတယ်"],
+        "ကောင်း": ["ပါတယ်", "တယ်", "ရဲ့လား"],
+        "အားလုံး": ["ကောင်းရဲ့လား"],
+        "ဖုန်း": ["ဆက်မယ်", "နံပါတ်"],
+        "ငွေ": ["ပေးချေမှု", "လွှဲ", "ပမာဏ"],
+        "အီးမေးလ်": ["ပို့ပေးပါ", "ပို့ထားပါတယ်"],
+        "အပ်ဒိတ်": ["ပေးပါ", "လုပ်ပေးပါ"],
+        "ခွင့်": ["ပြုပါ"],
+        "ချက်ချင်း": ["ပို့ပေးပါ"],
+        "ကျေးဇူးပြု": ["၍"],
+    ]
+
+    /// High-traffic MM chains: after committing B following A, offer C
+    /// (e.g. အဆင် → ပြေ → ပါတယ်). Key = `Completions.key(A)|Completions.key(B)`.
+    private static let burmeseTrigrams: [String: [String]] = [
+        "အဆင်|ပြေ": ["ပါတယ်", "လား", "တယ်", "ရဲ့လား"],
+        "နေ|ကောင်း": ["လား", "ပါတယ်", "ရဲ့လား"],
+        "ကျေးဇူး|တင်": ["ပါတယ်"],
+        "မင်္ဂလာ|နံနက်ခင်း": ["ပါ"],
+        "သဘော|တူ": ["ပါတယ်"],
+        "လက်ခံ|ရရှိ": ["ပါတယ်"],
+        "အတည်|ပြု": ["ပေးပါ", "ပါတယ်"],
+        "ဟုတ်|ကဲ့": ["ခင်ဗျာ", "ရှင်"],
+        "ခဏ|စောင့်": ["ပါ"],
+        "စား|ပြီးပြီ": ["လား"],
+        "ရောက်|ပြီ": ["လား"],
+        "နားလည်|ပါ": ["ပြီ"],
+        "အားလုံး|ကောင်း": ["ရဲ့လား"],
     ]
 
     // Built-in natural English next-word / phrase continuations
@@ -106,7 +177,7 @@ final class SmartSuggester {
         bigramURL = dir.appendingPathComponent("learned-bigrams.json")
         if let data = try? Data(contentsOf: bigramURL),
            let decoded = try? JSONDecoder().decode([String: [String: Int]].self, from: data) {
-            bigrams = decoded
+            bigrams = Self.cappedBigrams(decoded)
         }
     }
 
@@ -115,17 +186,31 @@ final class SmartSuggester {
               !prev.isEmpty, !current.isEmpty, prev.count <= 48, current.count <= 48 else { return }
         let key = Completions.key(prev)
         var bucket = bigrams[key] ?? [:]
-        bucket[current, default: 0] += 1
+        Self.softDecayIfNeeded(&bucket)
+        bucket[current, default: 0] = min(Self.maxCountPerPair, bucket[current, default: 0] + 1)
+        Self.pruneNextWords(&bucket)
         bigrams[key] = bucket
-        saveBigrams()
+        Self.prunePreviousKeys(&bigrams, protecting: key)
+        scheduleSaveBigrams()
     }
 
     func clearBigrams() {
+        pendingSaveTask?.cancel()
+        pendingSaveTask = nil
         bigrams = [:]
         try? FileManager.default.removeItem(at: bigramURL)
     }
 
-    func nextWordSuggestions(after previousWord: String, language: Language, limit: Int = 5) -> [Completion] {
+    /// Next-word / phrase continuations after a committed word.
+    /// - Parameters:
+    ///   - previousWord: the word just committed
+    ///   - beforePrevious: optional word before that (enables MM trigram chains)
+    func nextWordSuggestions(
+        after previousWord: String,
+        beforePrevious: String? = nil,
+        language: Language,
+        limit: Int = 5
+    ) -> [Completion] {
         let key = previousWord.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return [] }
         var out: [Completion] = []
@@ -137,9 +222,20 @@ final class SmartSuggester {
                 out.append(Completion(title: w, suffix: w, learned: true))
             }
         }
-        if language == .burmese, let builtin = Self.burmeseNextWords[key] {
-            for w in builtin where out.count < limit && seen.insert(w).inserted {
-                out.append(Completion(title: w, suffix: w))
+
+        if language == .burmese {
+            // Trigram continuations for high-traffic chains (A → B → C).
+            if let ante = beforePrevious?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !ante.isEmpty,
+               let trigram = Self.burmeseTrigrams[Self.trigramKey(ante, key)] {
+                for w in trigram where out.count < limit && seen.insert(Completions.key(w)).inserted {
+                    out.append(Completion(title: w, suffix: w))
+                }
+            }
+            if let builtin = Self.burmeseNextWords[key] {
+                for w in builtin where out.count < limit && seen.insert(Completions.key(w)).inserted {
+                    out.append(Completion(title: w, suffix: w))
+                }
             }
         } else if language == .english, let builtin = Self.englishNextWords[key.lowercased()] {
             for w in builtin where out.count < limit && seen.insert(w.lowercased()).inserted {
@@ -149,10 +245,10 @@ final class SmartSuggester {
         return out
     }
 
-    /// Myanmar suggestion blend (U1 learning + U3 conversational/dict ranking):
+    /// Myanmar suggestion blend (U1 learning + U3 conversational/dict ranking + U4 bigrams):
     /// 1. Learned words already sorted by `LearnedWords.ranking` —
     ///    predecessor context first, then decayed weight (picks accumulate faster than typed).
-    /// 2. Personal bigram prefix hits for `previousWord` (count order).
+    /// 2. Personal bigram prefix hits for `previousWord` (count order; capped/decayed).
     /// 3. Conversational allowlist (`Completions.matches` speech-ranked; no learned re-inject).
     /// 4. Dictionary `rankScore` remainder from `BurmeseWords.txt` (citation endings sunk).
     /// Callers should pass `learned` from `LearnedWordStore.ranking(for:previous:)`.
@@ -269,7 +365,77 @@ final class SmartSuggester {
         return target
     }
 
-    private func saveBigrams() {
+    private static func trigramKey(_ antecedent: String, _ previous: String) -> String {
+        Completions.key(antecedent) + "|" + Completions.key(previous)
+    }
+
+    private static func softDecayIfNeeded(_ bucket: inout [String: Int]) {
+        let total = bucket.values.reduce(0, +)
+        guard total >= decayTriggerTotal else { return }
+        var next: [String: Int] = [:]
+        for (word, count) in bucket {
+            let halved = (count + 1) / 2
+            if halved > 0 { next[word] = halved }
+        }
+        bucket = next
+    }
+
+    private static func pruneNextWords(_ bucket: inout [String: Int]) {
+        while bucket.count > maxNextWordsPerPrevious {
+            guard let weakest = bucket.min(by: { $0.value < $1.value }) else { break }
+            bucket.removeValue(forKey: weakest.key)
+        }
+    }
+
+    private static func prunePreviousKeys(_ map: inout [String: [String: Int]], protecting: String) {
+        while map.count > maxPreviousKeys {
+            let candidates = map.keys.filter { $0 != protecting }
+            guard let weakest = candidates.min(by: {
+                (map[$0]?.values.reduce(0, +) ?? 0) < (map[$1]?.values.reduce(0, +) ?? 0)
+            }) else { break }
+            map.removeValue(forKey: weakest)
+        }
+    }
+
+    /// Apply caps when loading older unbounded JSON from disk.
+    private static func cappedBigrams(_ raw: [String: [String: Int]]) -> [String: [String: Int]] {
+        var result: [String: [String: Int]] = [:]
+        for (prev, nextMap) in raw {
+            var bucket: [String: Int] = [:]
+            for (next, count) in nextMap {
+                bucket[next] = min(maxCountPerPair, max(0, count))
+            }
+            pruneNextWords(&bucket)
+            if !bucket.isEmpty {
+                result[prev] = bucket
+            }
+        }
+        // Drop weakest previous keys if over cap (no protected key on load).
+        while result.count > maxPreviousKeys {
+            guard let weakest = result.min(by: {
+                $0.value.values.reduce(0, +) < $1.value.values.reduce(0, +)
+            })?.key else { break }
+            result.removeValue(forKey: weakest)
+        }
+        return result
+    }
+
+    /// Debounce disk I/O: cancel any pending write and schedule one after quiet period.
+    private func scheduleSaveBigrams() {
+        if diskWritesSuppressedForTesting {
+            coalesceScheduleCountForTesting += 1
+            return
+        }
+        pendingSaveTask?.cancel()
+        pendingSaveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: Self.saveDebounceNanoseconds)
+            guard !Task.isCancelled, let self else { return }
+            self.writeBigramsToDisk()
+            self.pendingSaveTask = nil
+        }
+    }
+
+    private func writeBigramsToDisk() {
         let snapshot = bigrams
         let url = bigramURL
         Task.detached(priority: .utility) {
@@ -282,8 +448,29 @@ final class SmartSuggester {
     /// Headless-test seam: swap in-memory bigrams without writing `learned-bigrams.json`.
     func withBigramsForTesting(_ value: [String: [String: Int]], perform: () -> Void) {
         let previous = bigrams
+        let previousSuppress = diskWritesSuppressedForTesting
+        let previousCount = coalesceScheduleCountForTesting
+        pendingSaveTask?.cancel()
+        pendingSaveTask = nil
         bigrams = value
-        defer { bigrams = previous }
+        diskWritesSuppressedForTesting = true
+        coalesceScheduleCountForTesting = 0
+        defer {
+            pendingSaveTask?.cancel()
+            pendingSaveTask = nil
+            bigrams = previous
+            diskWritesSuppressedForTesting = previousSuppress
+            coalesceScheduleCountForTesting = previousCount
+        }
         perform()
+    }
+
+    func bigramMapForTesting() -> [String: [String: Int]] { bigrams }
+
+    /// Expose soft-decay helper for headless tests without touching disk.
+    static func softDecayBucketForTesting(_ bucket: [String: Int]) -> [String: Int] {
+        var copy = bucket
+        softDecayIfNeeded(&copy)
+        return copy
     }
 }

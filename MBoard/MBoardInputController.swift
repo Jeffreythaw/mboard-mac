@@ -18,6 +18,8 @@ final class MBoardInputController: IMKInputController {
     private var committedWordPrefix = ""
     private var englishWord = ""
     private var previousCompletedWord: String?
+    /// Word committed before `previousCompletedWord` (MM trigram phrase chains, U4).
+    private var antecedentCompletedWord: String?
     private var englishGeneration = 0
 
     private weak var lastClient: (IMKTextInput & NSObjectProtocol)?
@@ -218,10 +220,11 @@ final class MBoardInputController: IMKInputController {
         return false
     }
 
-    /// Drop sentence-level predecessor context and re-rank the learned caches without it.
+    /// Drop sentence-level predecessor context (incl. U4 antecedent) and re-rank learned caches.
     private func clearPreviousWordContext() {
-        guard previousCompletedWord != nil else { return }
+        guard previousCompletedWord != nil || antecedentCompletedWord != nil else { return }
         previousCompletedWord = nil
+        antecedentCompletedWord = nil
         refreshLearnedWords()
     }
 
@@ -234,7 +237,7 @@ final class MBoardInputController: IMKInputController {
         englishWord = ""
         LearnedWordStore.shared.record(completed, language: .english, previous: previousCompletedWord, typed: true)
         SmartSuggester.shared.recordBigram(previous: previousCompletedWord, current: completed)
-        previousCompletedWord = completed
+        rememberCompletedWord(completed)
         refreshLearnedWords()
     }
 
@@ -331,7 +334,7 @@ final class MBoardInputController: IMKInputController {
             commitPending(to: client)
             committedWordPrefix = ""
             if let completed {
-                previousCompletedWord = completed
+                rememberCompletedWord(completed)
                 showBurmeseNextWordIfAvailable(after: completed, client: client)
             } else {
                 CandidatesPanel.shared.hide()
@@ -513,7 +516,9 @@ final class MBoardInputController: IMKInputController {
         SmartSuggester.shared.clearBigrams()
         learnedBurmese = []
         learnedEnglish = []
-        previousCompletedWord = nil // store already empty; skip refreshLearnedWords
+        // Store already empty; skip refreshLearnedWords.
+        previousCompletedWord = nil
+        antecedentCompletedWord = nil
     }
 
     // MARK: - Candidate Application & Merging
@@ -554,7 +559,7 @@ final class MBoardInputController: IMKInputController {
 
             LearnedWordStore.shared.record(completion.title, language: .english, previous: previousCompletedWord)
             SmartSuggester.shared.recordBigram(previous: previousCompletedWord, current: completion.title)
-            previousCompletedWord = completion.title
+            rememberCompletedWord(completion.title)
             refreshLearnedWords()
         } else {
             let textToInsert = finalizedText(composition.text) + completion.suffix
@@ -565,7 +570,7 @@ final class MBoardInputController: IMKInputController {
 
             LearnedWordStore.shared.record(completion.title, language: .burmese, previous: previousCompletedWord)
             SmartSuggester.shared.recordBigram(previous: previousCompletedWord, current: completion.title)
-            previousCompletedWord = completion.title
+            rememberCompletedWord(completion.title)
             refreshLearnedWords()
 
             // Immediately offer natural Burmese phrase continuation if known (e.g. ကျေးဇူး -> တင်ပါတယ်)
@@ -644,13 +649,23 @@ final class MBoardInputController: IMKInputController {
 
     private func showBurmeseNextWordIfAvailable(after word: String, client: IMKTextInput) {
         guard suggestionsEnabled else { return }
-        let nexts = SmartSuggester.shared.nextWordSuggestions(after: word, language: .burmese, limit: 5)
+        let nexts = SmartSuggester.shared.nextWordSuggestions(
+            after: word,
+            beforePrevious: antecedentCompletedWord,
+            language: .burmese,
+            limit: 5
+        )
         guard !nexts.isEmpty else {
             CandidatesPanel.shared.hide()
             return
         }
         let caret = caretScreenRect(from: client, markedLength: 0)
         CandidatesPanel.shared.show(nexts, near: caret)
+    }
+
+    private func rememberCompletedWord(_ word: String) {
+        antecedentCompletedWord = previousCompletedWord
+        previousCompletedWord = word
     }
 
     private static func mergeWithAI(base: [Completion], ai: [Completion], limit: Int) -> [Completion] {
