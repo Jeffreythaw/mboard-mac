@@ -622,9 +622,10 @@ final class MBoardInputController: IMKInputController {
             SmartSuggester.shared.recordBigram(previous: previousCompletedWord, current: completion.title)
             rememberCompletedWord(completion.title)
             refreshLearnedWords()
-
-            // Immediately offer natural English phrase continuation if known (U4-EN).
-            showEnglishNextWordIfAvailable(after: completion.title, client: client)
+            // EN next-word only after Space (`scheduleEnglishNextWordCandidates`). Do not
+            // open it here: a mid-word/prefix accept has no delimiter, so a next pick would
+            // concatenate (look→looking + forward → lookingforward). See
+            // SmartSuggester.shouldOfferEnglishNextWordAfterCompletionAccept.
         } else {
             let textToInsert = finalizedText(composition.text) + completion.suffix
             composition = BurmeseComposition()
@@ -717,22 +718,6 @@ final class MBoardInputController: IMKInputController {
             after: word,
             beforePrevious: antecedentCompletedWord,
             language: .burmese,
-            limit: 5
-        )
-        guard !nexts.isEmpty else {
-            CandidatesPanel.shared.hide()
-            return
-        }
-        let caret = caretScreenRect(from: client, markedLength: 0)
-        CandidatesPanel.shared.show(nexts, near: caret)
-    }
-
-    private func showEnglishNextWordIfAvailable(after word: String, client: IMKTextInput) {
-        guard suggestionsEnabled else { return }
-        let nexts = SmartSuggester.shared.nextWordSuggestions(
-            after: word,
-            beforePrevious: antecedentCompletedWord,
-            language: .english,
             limit: 5
         )
         guard !nexts.isEmpty else {

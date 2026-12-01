@@ -79,6 +79,14 @@ import Foundation
         check("b3 i'm curly apostrophe maps",
               imCurly.contains("on it") || imCurly.contains("available") || imCurly.contains("good"),
               "\(imCurly)")
+        // Codex P2: never open EN next-word right after accepting a completion
+        // (prefix or next-word pick) — wait for Space so picks don't concatenate.
+        check("b3 no EN next-word after prefix accept",
+              !SmartSuggester.shouldOfferEnglishNextWordAfterCompletionAccept(typedBeforeAccept: "look"),
+              "")
+        check("b3 no EN next-word after empty-typed accept",
+              !SmartSuggester.shouldOfferEnglishNextWordAfterCompletionAccept(typedBeforeAccept: ""),
+              "")
 
         // U7: learned EN word outranks work vocab / spellcheck for the same prefix.
         let enLearned = "quotationxyz"

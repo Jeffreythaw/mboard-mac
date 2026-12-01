@@ -316,6 +316,16 @@ final class SmartSuggester {
         try? FileManager.default.removeItem(at: bigramURL)
     }
 
+    /// Whether to open the EN next-word panel immediately after accepting a completion.
+    /// Always `false`: English needs a Space delimiter first. Mid-word/prefix accepts
+    /// (e.g. `look` → `looking`) leave the caret glued to the word; presenting next-word
+    /// then lets a pick concatenate (`lookingforward`). Next-word is shown from Space via
+    /// `scheduleEnglishNextWordCandidates` instead. (MM stays unspaced and can offer immediately.)
+    static func shouldOfferEnglishNextWordAfterCompletionAccept(typedBeforeAccept: String) -> Bool {
+        _ = typedBeforeAccept
+        return false
+    }
+
     /// Next-word / phrase continuations after a committed word.
     /// Blend (U4 MM / U4-EN): learned bigrams → language trigrams → builtin next-word map.
     /// - Parameters:
