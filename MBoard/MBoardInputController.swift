@@ -1,0 +1,722 @@
+import AppKit
+import Carbon
+import InputMethodKit
+
+@MainActor
+@objc(MBoardInputController)
+final class MBoardInputController: IMKInputController {
+    private static let suggestionsPrefKey = "wordSuggestionsEnabled"
+    private static let englishModeID = "com.eimg.inputmethod.MBoard.English"
+    private static let burmeseModeID = "com.eimg.inputmethod.MBoard.Burmese"
+    private let notFoundRange = NSRange(location: NSNotFound, length: 0)
+
+    private var activeLanguage: Language {
+        get { StatusBarController.shared.currentLanguage }
+        set { StatusBarController.shared.setLanguage(newValue) }
+    }
+    private var composition = BurmeseComposition()
+    private var committedWordPrefix = ""
+    private var englishWord = ""
+    private var previousCompletedWord: String?
+    private var englishGeneration = 0
+
+    private weak var lastClient: (IMKTextInput & NSObjectProtocol)?
+    private var learnedBurmese: [String] = []
+    private var learnedEnglish: [String] = []
+
+    private var suggestionsEnabled: Bool {
+        if UserDefaults.standard.object(forKey: Self.suggestionsPrefKey) == nil {
+            return true
+        }
+        return UserDefaults.standard.bool(forKey: Self.suggestionsPrefKey)
+    }
+
+    override func recognizedEvents(_ sender: Any!) -> Int {
+        Int(NSEvent.EventTypeMask.keyDown.rawValue)
+    }
+
+    override func activateServer(_ sender: Any!) {
+        super.activateServer(sender)
+        let inputClient = sender as? (IMKTextInput & NSObjectProtocol)
+        inputClient?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.US")
+        lastClient = inputClient
+        refreshLearnedWords()
+        bindCandidateClick()
+        bindStatusBar()
+        StatusBarController.shared.setActiveInputSource(true)
+        StatusBarController.shared.setLanguage(activeLanguage)
+    }
+
+    override func deactivateServer(_ sender: Any!) {
+        AISuggester.shared.cancelPending()
+        if let client = (sender as? (IMKTextInput & NSObjectProtocol)) ?? lastClient {
+            commitPending(to: client)
+        }
+        resetBuffers(keepPreviousWord: false)
+        CandidatesPanel.shared.hide()
+        StatusBarController.shared.setActiveInputSource(false)
+        super.deactivateServer(sender)
+    }
+
+    override func commitComposition(_ sender: Any!) {
+        if activeLanguage == .burmese {
+            AISuggester.shared.cancelPending()
+            if let client = (sender as? (IMKTextInput & NSObjectProtocol)) ?? lastClient {
+                commitPending(to: client)
+            }
+            resetBuffers(keepPreviousWord: false)
+            CandidatesPanel.shared.hide()
+        }
+    }
+
+    override func setValue(_ value: Any!, forTag tag: Int, client sender: Any!) {
+        super.setValue(value, forTag: tag, client: sender)
+        guard let mode = value as? String else { return }
+        let nextLang: Language
+        if mode.hasSuffix(".English") {
+            nextLang = .english
+        } else if mode.hasSuffix(".Burmese") || mode == "com.eimg.inputmethod.MBoard" {
+            nextLang = .burmese
+        } else {
+            return
+        }
+        if nextLang != activeLanguage {
+            AISuggester.shared.cancelPending()
+            if let client = (sender as? (IMKTextInput & NSObjectProtocol)) ?? lastClient {
+                commitPending(to: client)
+            }
+            resetBuffers(keepPreviousWord: false)
+            CandidatesPanel.shared.hide()
+            activeLanguage = nextLang
+        }
+    }
+
+    override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
+        guard let event, event.type == .keyDown,
+              let client = sender as? (IMKTextInput & NSObjectProtocol) else {
+            return false
+        }
+        lastClient = client
+        bindCandidateClick()
+
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let keyCode = Int(event.keyCode)
+
+        // Shift + Space quick language switch between English and မြန်မာ
+        if keyCode == kVK_Space && flags.contains(.shift) && !flags.contains(.command) && !flags.contains(.control) && !flags.contains(.option) {
+            AISuggester.shared.cancelPending()
+            commitPending(to: client)
+            resetBuffers(keepPreviousWord: false)
+            CandidatesPanel.shared.hide()
+            activeLanguage = (activeLanguage == .burmese) ? .english : .burmese
+            StatusBarController.shared.setLanguage(activeLanguage)
+            return true
+        }
+
+        if flags.contains(.command) || flags.contains(.control) || flags.contains(.option) {
+            AISuggester.shared.cancelPending()
+            commitPending(to: client)
+            resetBuffers(keepPreviousWord: false)
+            CandidatesPanel.shared.hide()
+            return false
+        }
+
+        StatusBarController.shared.pulseTyping()
+
+        // Shared candidate popup navigation (↑ / ↓ / Tab / Enter / Esc)
+        if CandidatesPanel.shared.isShowing {
+            switch keyCode {
+            case kVK_DownArrow:
+                CandidatesPanel.shared.moveSelection(1)
+                return true
+            case kVK_UpArrow:
+                CandidatesPanel.shared.moveSelection(-1)
+                return true
+            case kVK_Tab:
+                if let chosen = CandidatesPanel.shared.acceptTabCandidate() {
+                    applyCompletion(chosen, to: client)
+                    return true
+                }
+            case kVK_Return, kVK_ANSI_KeypadEnter:
+                if let chosen = CandidatesPanel.shared.acceptExplicitSelection() {
+                    applyCompletion(chosen, to: client)
+                    return true
+                }
+            case kVK_Escape:
+                AISuggester.shared.cancelPending()
+                CandidatesPanel.shared.hide()
+                return true
+            default:
+                break
+            }
+        }
+
+        if activeLanguage == .english {
+            return handleEnglishKey(event: event, keyCode: keyCode, client: client)
+        } else {
+            return handleBurmeseKey(event: event, keyCode: keyCode, flags: flags, client: client)
+        }
+    }
+
+    // MARK: - English Mode
+
+    private func handleEnglishKey(
+        event: NSEvent,
+        keyCode: Int,
+        client: IMKTextInput & NSObjectProtocol
+    ) -> Bool {
+        AISuggester.shared.cancelPending()
+
+        if keyCode == kVK_Delete {
+            if !englishWord.isEmpty {
+                englishWord.removeLast()
+                scheduleEnglishCandidates(for: client)
+            } else {
+                previousCompletedWord = nil
+                CandidatesPanel.shared.hide()
+            }
+            return false
+        }
+
+        switch keyCode {
+        case kVK_LeftArrow, kVK_RightArrow, kVK_DownArrow, kVK_UpArrow,
+             kVK_Home, kVK_End, kVK_PageUp, kVK_PageDown, kVK_ForwardDelete, kVK_Tab, kVK_Escape:
+            resetBuffers(keepPreviousWord: false)
+            CandidatesPanel.shared.hide()
+            return false
+        case kVK_Space:
+            finalizeTypedEnglishWord()
+            scheduleEnglishNextWordCandidates(for: client)
+            return false
+        case kVK_Return, kVK_ANSI_KeypadEnter:
+            finalizeTypedEnglishWord()
+            previousCompletedWord = nil
+            CandidatesPanel.shared.hide()
+            return false
+        default:
+            break
+        }
+
+        guard let chars = event.characters, chars.count == 1, let ch = chars.first else {
+            resetBuffers(keepPreviousWord: false)
+            CandidatesPanel.shared.hide()
+            return false
+        }
+
+        if EnglishToken.part(ch) {
+            if englishWord.isEmpty && (ch == "'" || ch == "’") {
+                CandidatesPanel.shared.hide()
+                return false
+            }
+            englishWord.append(ch)
+            scheduleEnglishCandidates(for: client)
+        } else {
+            finalizeTypedEnglishWord()
+            previousCompletedWord = nil
+            CandidatesPanel.shared.hide()
+        }
+        return false
+    }
+
+    private func finalizeTypedEnglishWord() {
+        guard englishWord.count >= 2 else {
+            englishWord = ""
+            return
+        }
+        let completed = englishWord
+        englishWord = ""
+        LearnedWordStore.shared.record(completed, language: .english, typed: true)
+        SmartSuggester.shared.recordBigram(previous: previousCompletedWord, current: completed)
+        previousCompletedWord = completed
+        refreshLearnedWords()
+    }
+
+    private func scheduleEnglishCandidates(for client: IMKTextInput & NSObjectProtocol) {
+        englishGeneration &+= 1
+        let gen = englishGeneration
+        let snapshotWord = englishWord
+        let prevWord = previousCompletedWord
+
+        guard suggestionsEnabled, snapshotWord.count >= 2 else {
+            CandidatesPanel.shared.hide()
+            return
+        }
+
+        let canReplace = client.selectedRange().location != NSNotFound
+        let base = SmartSuggester.shared.englishSuggestions(
+            wordPrefix: snapshotWord,
+            previousWord: prevWord,
+            learned: learnedEnglish,
+            canReplace: canReplace,
+            limit: 5
+        )
+        if base.isEmpty {
+            CandidatesPanel.shared.hide()
+        } else {
+            let caret = caretScreenRect(from: client, markedLength: 0)
+            CandidatesPanel.shared.show(base, near: caret)
+        }
+
+        AISuggester.shared.requestCompletions(
+            prefix: snapshotWord,
+            previousWord: prevWord,
+            language: .english
+        ) { [weak self, weak lastClient] aiItems in
+            guard let self, let activeClient = lastClient,
+                  self.englishGeneration == gen,
+                  self.activeLanguage == .english,
+                  self.englishWord == snapshotWord else { return }
+            let merged = Self.mergeWithAI(base: base, ai: aiItems, limit: 5)
+            let caret = self.caretScreenRect(from: activeClient, markedLength: 0)
+            CandidatesPanel.shared.show(merged, near: caret, preserveSelection: true)
+        }
+    }
+
+    private func scheduleEnglishNextWordCandidates(for client: IMKTextInput & NSObjectProtocol) {
+        englishGeneration &+= 1
+        guard suggestionsEnabled, let prev = previousCompletedWord else {
+            CandidatesPanel.shared.hide()
+            return
+        }
+        let nexts = SmartSuggester.shared.nextWordSuggestions(after: prev, language: .english, limit: 5)
+        guard !nexts.isEmpty else {
+            CandidatesPanel.shared.hide()
+            return
+        }
+        let caret = caretScreenRect(from: client, markedLength: 0)
+        CandidatesPanel.shared.show(nexts, near: caret)
+    }
+
+    // MARK: - Burmese Mode
+
+    private func handleBurmeseKey(
+        event: NSEvent,
+        keyCode: Int,
+        flags: NSEvent.ModifierFlags,
+        client: IMKTextInput & NSObjectProtocol
+    ) -> Bool {
+        AISuggester.shared.cancelPending()
+
+        if keyCode == kVK_Delete {
+            if !composition.isEmpty {
+                composition.backspace()
+                if composition.isEmpty {
+                    client.setMarkedText("", selectionRange: NSRange(location: 0, length: 0), replacementRange: notFoundRange)
+                } else {
+                    setMarked(displayText(composition.text), in: client)
+                }
+                refreshBurmeseCandidates(for: client)
+                return true
+            } else {
+                if !committedWordPrefix.isEmpty {
+                    committedWordPrefix.unicodeScalars.removeLast()
+                } else {
+                    previousCompletedWord = nil
+                }
+                CandidatesPanel.shared.hide()
+                return false
+            }
+        }
+
+        switch keyCode {
+        case kVK_Space:
+            let completed = recordTypedBurmeseWordIfValid()
+            commitPending(to: client)
+            committedWordPrefix = ""
+            if let completed {
+                previousCompletedWord = completed
+                showBurmeseNextWordIfAvailable(after: completed, client: client)
+            } else {
+                CandidatesPanel.shared.hide()
+            }
+            return false
+
+        case kVK_Return, kVK_ANSI_KeypadEnter, kVK_Tab, kVK_Escape,
+             kVK_LeftArrow, kVK_RightArrow, kVK_DownArrow, kVK_UpArrow,
+             kVK_Home, kVK_End, kVK_PageUp, kVK_PageDown, kVK_ForwardDelete:
+            if keyCode == kVK_Return || keyCode == kVK_ANSI_KeypadEnter {
+                _ = recordTypedBurmeseWordIfValid()
+            }
+            let hadMarked = !composition.isEmpty
+            commitPending(to: client)
+            resetBuffers(keepPreviousWord: false)
+            CandidatesPanel.shared.hide()
+            if keyCode == kVK_Escape && hadMarked {
+                return true
+            }
+            return false
+        default:
+            break
+        }
+
+        let shift = flags.contains(.shift)
+        guard let mapped = PyidaungsuKeyMap.map(keyCode: event.keyCode, shift: shift) else {
+            commitPending(to: client)
+            resetBuffers(keepPreviousWord: false)
+            CandidatesPanel.shared.hide()
+            return false
+        }
+
+        switch mapped {
+        case .composable(let piece):
+            if composition.isEmpty {
+                let sel = client.selectedRange()
+                if sel.location != NSNotFound, sel.length > 0 {
+                    committedWordPrefix = ""
+                }
+            }
+            if composition.startsNewSegment(piece) {
+                let finished = finalizedText(composition.text)
+                client.insertText(finished, replacementRange: notFoundRange)
+                committedWordPrefix += finished
+                composition = BurmeseComposition()
+            }
+            composition.append(piece)
+            setMarked(displayText(composition.text), in: client)
+            refreshBurmeseCandidates(for: client)
+            return true
+
+        case .desktopM:
+            if composition.isEmpty {
+                let sel = client.selectedRange()
+                if sel.location != NSNotFound, sel.length > 0 {
+                    committedWordPrefix = ""
+                }
+            }
+            composition.appendDesktopM()
+            setMarked(displayText(composition.text), in: client)
+            refreshBurmeseCandidates(for: client)
+            return true
+
+        case .literal(let str):
+            if str == "၊" || str == "။" {
+                _ = recordTypedBurmeseWordIfValid()
+            }
+            commitPending(to: client)
+            resetBuffers(keepPreviousWord: false)
+            CandidatesPanel.shared.hide()
+            client.insertText(str, replacementRange: notFoundRange)
+            return true
+        }
+    }
+
+    // MARK: - Menu Bar
+
+    override func menu() -> NSMenu! {
+        let m = NSMenu(title: "MBoard")
+
+        let modeTitle = (activeLanguage == .burmese)
+            ? "Mode: မြန်မာ → Switch to English (⇧Space)"
+            : "Mode: English → Switch to မြန်မာ (⇧Space)"
+        let switchModeItem = NSMenuItem(
+            title: modeTitle,
+            action: #selector(toggleLanguageMode(_:)),
+            keyEquivalent: ""
+        )
+        switchModeItem.target = self
+        m.addItem(switchModeItem)
+        m.addItem(.separator())
+
+        let toggleSuggestionsItem = NSMenuItem(
+            title: "Word Suggestions",
+            action: #selector(toggleSuggestions(_:)),
+            keyEquivalent: ""
+        )
+        toggleSuggestionsItem.target = self
+        toggleSuggestionsItem.state = suggestionsEnabled ? .on : .off
+        m.addItem(toggleSuggestionsItem)
+
+        let toggleAIItem = NSMenuItem(
+            title: "AI Smart Suggestions (✦)",
+            action: #selector(toggleAISuggestions(_:)),
+            keyEquivalent: ""
+        )
+        toggleAIItem.target = self
+        toggleAIItem.state = AISuggester.shared.isReady ? .on : .off
+        m.addItem(toggleAIItem)
+
+        let setupAIItem = NSMenuItem(
+            title: "Configure AI Key…",
+            action: #selector(openAIConfig(_:)),
+            keyEquivalent: ""
+        )
+        setupAIItem.target = self
+        m.addItem(setupAIItem)
+
+        m.addItem(.separator())
+
+        let clearItem = NSMenuItem(
+            title: "Clear Learned Words",
+            action: #selector(clearLearnedWords(_:)),
+            keyEquivalent: ""
+        )
+        clearItem.target = self
+        m.addItem(clearItem)
+
+        return m
+    }
+
+    @objc private func toggleSuggestions(_ sender: Any?) {
+        let next = !suggestionsEnabled
+        UserDefaults.standard.set(next, forKey: Self.suggestionsPrefKey)
+        if !next {
+            AISuggester.shared.cancelPending()
+            CandidatesPanel.shared.hide()
+        }
+    }
+
+    @objc private func toggleLanguageMode(_ sender: Any?) {
+        AISuggester.shared.cancelPending()
+        if let client = lastClient {
+            commitPending(to: client)
+        }
+        resetBuffers(keepPreviousWord: false)
+        CandidatesPanel.shared.hide()
+        activeLanguage = (activeLanguage == .burmese) ? .english : .burmese
+        StatusBarController.shared.setLanguage(activeLanguage)
+    }
+
+    @objc private func toggleAISuggestions(_ sender: Any?) {
+        var cfg = AISuggester.shared.loadConfig()
+        cfg.enabled.toggle()
+        UserDefaults.standard.set(!cfg.enabled, forKey: "aiExplicitlyDisabled")
+        AISuggester.shared.saveConfig(cfg)
+        StatusBarController.shared.refreshMenu()
+        if cfg.enabled && cfg.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            NSWorkspace.shared.open(AISuggester.shared.configURL)
+        }
+    }
+
+    private func bindStatusBar() {
+        let sb = StatusBarController.shared
+        sb.onToggleLanguage = { [weak self] in self?.toggleLanguageMode(nil) }
+        sb.onToggleSuggestions = { [weak self] in self?.toggleSuggestions(nil) }
+        sb.onToggleAI = { [weak self] in self?.toggleAISuggestions(nil) }
+        sb.onOpenAIConfig = { [weak self] in self?.openAIConfig(nil) }
+        sb.onClearLearned = { [weak self] in self?.clearLearnedWords(nil) }
+    }
+
+    @objc private func openAIConfig(_ sender: Any?) {
+        _ = AISuggester.shared.loadConfig()
+        NSWorkspace.shared.open(AISuggester.shared.configURL)
+    }
+
+    @objc private func clearLearnedWords(_ sender: Any?) {
+        LearnedWordStore.shared.clear()
+        SmartSuggester.shared.clearBigrams()
+        learnedBurmese = []
+        learnedEnglish = []
+        previousCompletedWord = nil
+    }
+
+    // MARK: - Candidate Application & Merging
+
+    private func bindCandidateClick() {
+        CandidatesPanel.shared.onPick = { [weak self] completion in
+            guard let self, let active = self.lastClient else { return }
+            self.applyCompletion(completion, to: active)
+        }
+    }
+
+    private func applyCompletion(_ completion: Completion, to client: IMKTextInput) {
+        AISuggester.shared.cancelPending()
+        englishGeneration &+= 1
+
+        if activeLanguage == .english {
+            let typed = englishWord
+            englishWord = ""
+            CandidatesPanel.shared.hide()
+
+            if typed.isEmpty {
+                client.insertText(completion.title, replacementRange: notFoundRange)
+            } else if completion.title.hasPrefix(typed) {
+                let tail = String(completion.title.dropFirst(typed.count))
+                if !tail.isEmpty {
+                    client.insertText(tail, replacementRange: notFoundRange)
+                }
+            } else {
+                let sel = client.selectedRange()
+                let typedLen = (typed as NSString).length
+                if sel.location != NSNotFound && sel.location >= typedLen {
+                    let rep = NSRange(location: sel.location - typedLen, length: typedLen)
+                    client.insertText(completion.title, replacementRange: rep)
+                } else {
+                    client.insertText(completion.suffix, replacementRange: notFoundRange)
+                }
+            }
+
+            LearnedWordStore.shared.record(completion.title, language: .english)
+            SmartSuggester.shared.recordBigram(previous: previousCompletedWord, current: completion.title)
+            previousCompletedWord = completion.title
+            refreshLearnedWords()
+        } else {
+            let textToInsert = finalizedText(composition.text) + completion.suffix
+            composition = BurmeseComposition()
+            committedWordPrefix = ""
+            CandidatesPanel.shared.hide()
+            client.insertText(textToInsert, replacementRange: notFoundRange)
+
+            LearnedWordStore.shared.record(completion.title, language: .burmese)
+            SmartSuggester.shared.recordBigram(previous: previousCompletedWord, current: completion.title)
+            previousCompletedWord = completion.title
+            refreshLearnedWords()
+
+            // Immediately offer natural Burmese phrase continuation if known (e.g. ကျေးဇူး -> တင်ပါတယ်)
+            showBurmeseNextWordIfAvailable(after: completion.title, client: client)
+        }
+    }
+
+    private func refreshBurmeseCandidates(for client: IMKTextInput) {
+        guard suggestionsEnabled else {
+            CandidatesPanel.shared.hide()
+            return
+        }
+        let fullBefore = committedWordPrefix + finalizedText(composition.text)
+        guard !fullBefore.isEmpty else {
+            CandidatesPanel.shared.hide()
+            return
+        }
+        let base = SmartSuggester.shared.burmeseSuggestions(
+            before: fullBefore,
+            previousWord: previousCompletedWord,
+            learned: learnedBurmese,
+            limit: 5
+        )
+        let markedLen = (displayText(composition.text) as NSString).length
+        let caret = caretScreenRect(from: client, markedLength: markedLen)
+        if base.isEmpty {
+            CandidatesPanel.shared.hide()
+        } else {
+            CandidatesPanel.shared.show(base, near: caret)
+        }
+
+        let snapshotBefore = fullBefore
+        let prevWord = previousCompletedWord
+        AISuggester.shared.requestCompletions(
+            prefix: snapshotBefore,
+            previousWord: prevWord,
+            language: .burmese
+        ) { [weak self, weak lastClient] aiItems in
+            guard let self, let activeClient = lastClient,
+                  self.activeLanguage == .burmese,
+                  (self.committedWordPrefix + self.finalizedText(self.composition.text)) == snapshotBefore else { return }
+            let merged = Self.mergeWithAI(base: base, ai: aiItems, limit: 5)
+            let updatedCaret = self.caretScreenRect(
+                from: activeClient,
+                markedLength: (self.displayText(self.composition.text) as NSString).length
+            )
+            CandidatesPanel.shared.show(merged, near: updatedCaret, preserveSelection: true)
+        }
+    }
+
+    private func showBurmeseNextWordIfAvailable(after word: String, client: IMKTextInput) {
+        guard suggestionsEnabled else { return }
+        let nexts = SmartSuggester.shared.nextWordSuggestions(after: word, language: .burmese, limit: 5)
+        guard !nexts.isEmpty else {
+            CandidatesPanel.shared.hide()
+            return
+        }
+        let caret = caretScreenRect(from: client, markedLength: 0)
+        CandidatesPanel.shared.show(nexts, near: caret)
+    }
+
+    private static func mergeWithAI(base: [Completion], ai: [Completion], limit: Int) -> [Completion] {
+        guard !ai.isEmpty else { return base }
+        var kept = Array(base.prefix(max(1, limit - min(2, ai.count))))
+        var seen = Set(kept.map { $0.title.lowercased() })
+        for item in ai where kept.count < limit {
+            if seen.insert(item.title.lowercased()).inserted {
+                kept.append(item)
+            }
+        }
+        for item in base where kept.count < limit {
+            if seen.insert(item.title.lowercased()).inserted {
+                kept.append(item)
+            }
+        }
+        return kept
+    }
+
+    // MARK: - Composition & Caret Helpers
+
+    private func setMarked(_ text: String, in client: IMKTextInput) {
+        let nsText = text as NSString
+        let rawAttrs = mark(forStyle: kTSMHiliteSelectedRawText, at: NSRange(location: 0, length: nsText.length))
+        var attrs = (rawAttrs as? [NSAttributedString.Key: Any]) ?? [:]
+        if attrs[.underlineStyle] == nil {
+            attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
+        }
+        let attr = NSAttributedString(string: text, attributes: attrs)
+        client.setMarkedText(
+            attr,
+            selectionRange: NSRange(location: nsText.length, length: 0),
+            replacementRange: notFoundRange
+        )
+    }
+
+    private func displayText(_ raw: String) -> String {
+        String(raw.unicodeScalars.filter { $0.value != 0x200C })
+    }
+
+    private func finalizedText(_ raw: String) -> String {
+        String(raw.unicodeScalars.filter { $0.value != 0x200C })
+    }
+
+    private func commitPending(to client: IMKTextInput) {
+        guard !composition.isEmpty else { return }
+        let text = finalizedText(composition.text)
+        composition = BurmeseComposition()
+        if !text.isEmpty {
+            client.insertText(text, replacementRange: notFoundRange)
+        }
+    }
+
+    private func resetBuffers(keepPreviousWord: Bool) {
+        committedWordPrefix = ""
+        englishWord = ""
+        if !keepPreviousWord {
+            previousCompletedWord = nil
+        }
+    }
+
+    private func caretScreenRect(from client: IMKTextInput, markedLength: Int) -> NSRect {
+        var rect = NSRect.zero
+        _ = client.attributes(forCharacterIndex: max(0, markedLength), lineHeightRectangle: &rect)
+        if rect == .zero {
+            _ = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &rect)
+        }
+        if rect == .zero {
+            let sel = client.selectedRange()
+            if sel.location != NSNotFound {
+                rect = client.firstRect(forCharacterRange: NSRange(location: sel.location, length: 0), actualRange: nil)
+            }
+        }
+        if rect == .zero {
+            let mouse = NSEvent.mouseLocation
+            rect = NSRect(x: mouse.x, y: mouse.y, width: 0, height: 20)
+        }
+        return rect
+    }
+
+    private func recordTypedBurmeseWordIfValid() -> String? {
+        let word = committedWordPrefix + finalizedText(composition.text)
+        guard word.unicodeScalars.count >= 2,
+              word.unicodeScalars.allSatisfy({ (0x1000...0x103F).contains($0.value) }) else {
+            return nil
+        }
+        LearnedWordStore.shared.record(word, language: .burmese, typed: true)
+        SmartSuggester.shared.recordBigram(previous: previousCompletedWord, current: word)
+        refreshLearnedWords()
+        return word
+    }
+
+    private func refreshLearnedWords() {
+        Task { @MainActor [weak self] in
+            async let my = LearnedWordStore.shared.ranked(for: .burmese)
+            async let en = LearnedWordStore.shared.ranked(for: .english)
+            let (burmeseList, englishList) = await (my, en)
+            self?.learnedBurmese = burmeseList
+            self?.learnedEnglish = englishList
+        }
+    }
+}

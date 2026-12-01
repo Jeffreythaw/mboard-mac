@@ -1,0 +1,33 @@
+# MBoard for macOS
+
+A native macOS Burmese (Myanmar Unicode) & English Input Method (`InputMethodKit`) using the **Pyidaungsu MM** layout on US QWERTY, with live word suggestions, next-word predictions, optional AI completions, and a menu bar status indicator.
+
+## Credits & Attribution
+
+- **Original MBoard Core**: Built on top of the Burmese composition engine, completion engine, and dictionary infrastructure from **[MBoard](https://github.com/eimg/mboard)** by **Ei Maung ([@eimg](https://github.com/eimg))**, licensed under the MIT License.
+- **Burmese Word List**: Derived from the ICU Burmese word-break dictionary (see `MBoard/Resources/BurmeseWords-LICENSE.txt`).
+- **Candidate Popup Font**: Masterpiece Yay Chan Zin (`MBoard/Resources/MasterpieceYayChanZin.ttf`).
+
+## Features
+
+- **Pyidaungsu MM Layout** on US QWERTY with full Myanmar Unicode reordering and stacking (`BurmeseComposition`).
+- **Dual Language Mode (`MM` / `EN`)**: Toggle instantly between Burmese and English with **`Shift + Space`** (`⇧Space`) or from the menu bar.
+- **Smart Suggestions**:
+  - Burmese conversational phrases, learned words, bigrams, and 41k-word dictionary ranking.
+  - English completions via macOS `NSSpellChecker`, typo/contraction fixes, built-in everyday & engineering vocabulary, and next-word phrase continuations.
+  - Candidate navigation: `Tab` accepts first/highlighted suggestion, `↑` / `↓` + `Enter` selects, `Esc` dismisses.
+- **Optional AI Smart Suggestions (`✦`)**: Supports Gemini or OpenAI-compatible endpoints via `~/Library/Application Support/MBoard/ai-config.json` (with privacy guard skipping digits, `@`, and URLs).
+- **Menu Bar Status Indicator**: Animated typing keyboard icon showing `MM`, `EN`, or dimmed `Off` when macOS is on another input source.
+
+## Build & Install
+
+```zsh
+./run_tests.sh
+zsh ./install.sh && killall TextInputMenuAgent 2>/dev/null || true
+```
+
+Then enable **MBoard** in **System Settings → Keyboard → Input Sources → Edit…** (or select it from the menu bar).
+
+## License
+
+MIT License — see [LICENSE](LICENSE).

@@ -1,0 +1,58 @@
+#!/bin/zsh
+set -euo pipefail
+
+cd "$(dirname "$0")"
+
+APP_BUNDLE="build/Build/Products/Release/MBoard.app"
+
+if [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+    echo "Building MBoard.app (Release) with xcodebuild..."
+    DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer" xcodebuild \
+        -project MBoard.xcodeproj \
+        -scheme MBoard \
+        -configuration Release \
+        -derivedDataPath build \
+        build -quiet
+else
+    echo "Building MBoard.app (Release) with swiftc..."
+    mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/en.lproj"
+    swiftc -O \
+        -target arm64-apple-macosx14.0 \
+        -framework AppKit -framework Carbon -framework InputMethodKit -framework CoreText \
+        MBoard/*.swift MBoard/Core/*.swift \
+        -o "$APP_BUNDLE/Contents/MacOS/MBoard"
+    sed -e 's/\$(EXECUTABLE_NAME)/MBoard/g' \
+        -e 's/\$(PRODUCT_BUNDLE_IDENTIFIER)/com.eimg.inputmethod.MBoard/g' \
+        -e 's/\$(MACOSX_DEPLOYMENT_TARGET)/14.0/g' \
+        MBoard/Info.plist > "$APP_BUNDLE/Contents/Info.plist"
+    cp -R MBoard/Resources/* "$APP_BUNDLE/Contents/Resources/"
+    codesign --force --deep --sign - "$APP_BUNDLE"
+fi
+
+DEST_DIR="$HOME/Library/Input Methods"
+DEST_APP="$DEST_DIR/MBoard.app"
+
+mkdir -p "$DEST_DIR"
+killall MBoard 2>/dev/null || true
+rm -rf "$DEST_APP"
+cp -R "$APP_BUNDLE" "$DEST_APP"
+codesign --force --deep --sign - "$DEST_APP"
+
+swift -framework Carbon - "$DEST_APP" << 'SWIFT'
+import Carbon
+import Foundation
+
+let appPath = CommandLine.arguments[1]
+let appURL = URL(fileURLWithPath: appPath) as CFURL
+let regStatus = TISRegisterInputSource(appURL)
+print("TISRegisterInputSource status: \(regStatus)")
+
+let filter = [kTISPropertyInputSourceID as String: "com.eimg.inputmethod.MBoard"] as CFDictionary
+if let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
+   let source = list.first {
+    let st = TISEnableInputSource(source)
+    print("TISEnableInputSource(com.eimg.inputmethod.MBoard) status: \(st)")
+}
+SWIFT
+
+echo "Installed to: $DEST_APP"

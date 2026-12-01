@@ -1,0 +1,346 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		BB0000010000000000000001 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000000000001 /* main.swift */; };
+		BB0000020000000000000002 /* MBoardInputController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000020000000000000002 /* MBoardInputController.swift */; };
+		BB0000030000000000000003 /* CandidatesPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000030000000000000003 /* CandidatesPanel.swift */; };
+		BB0000040000000000000004 /* PyidaungsuKeyMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000040000000000000004 /* PyidaungsuKeyMap.swift */; };
+		BB0000050000000000000005 /* BurmeseComposition.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000050000000000000005 /* BurmeseComposition.swift */; };
+		BB0000060000000000000006 /* Completions.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000060000000000000006 /* Completions.swift */; };
+		BB0000070000000000000007 /* KeyboardLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000070000000000000007 /* KeyboardLayout.swift */; };
+		BB0000080000000000000008 /* LearnedWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000080000000000000008 /* LearnedWords.swift */; };
+		BB0000090000000000000009 /* TextReplacements.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000090000000000000009 /* TextReplacements.swift */; };
+		BB0000100000000000000010 /* MBoard.icns in Resources */ = {isa = PBXBuildFile; fileRef = AA0000100000000000000010 /* MBoard.icns */; };
+		BB0000110000000000000011 /* BurmeseWords.txt in Resources */ = {isa = PBXBuildFile; fileRef = AA0000110000000000000011 /* BurmeseWords.txt */; };
+		BB0000120000000000000012 /* BurmeseWords-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = AA0000120000000000000012 /* BurmeseWords-LICENSE.txt */; };
+		BB0000140000000000000014 /* SmartSuggester.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000140000000000000014 /* SmartSuggester.swift */; };
+		BB0000150000000000000015 /* AISuggester.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000150000000000000015 /* AISuggester.swift */; };
+		BB0000210000000000000021 /* StatusBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000210000000000000021 /* StatusBarController.swift */; };
+		BB0000160000000000000016 /* MasterpieceYayChanZin.ttf in Resources */ = {isa = PBXBuildFile; fileRef = AA0000160000000000000016 /* MasterpieceYayChanZin.ttf */; };
+		BB0000170000000000000017 /* MBoardEN.tiff in Resources */ = {isa = PBXBuildFile; fileRef = AA0000170000000000000017 /* MBoardEN.tiff */; };
+		BB0000180000000000000018 /* MBoardMY.tiff in Resources */ = {isa = PBXBuildFile; fileRef = AA0000180000000000000018 /* MBoardMY.tiff */; };
+		BB0000220000000000000022 /* MBoardMenu.tiff in Resources */ = {isa = PBXBuildFile; fileRef = AA0000220000000000000022 /* MBoardMenu.tiff */; };
+		BB0000190000000000000019 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = AA0000190000000000000019 /* InfoPlist.strings */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		AA0000010000000000000001 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		AA0000020000000000000002 /* MBoardInputController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MBoardInputController.swift; sourceTree = "<group>"; };
+		AA0000030000000000000003 /* CandidatesPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CandidatesPanel.swift; sourceTree = "<group>"; };
+		AA0000040000000000000004 /* PyidaungsuKeyMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PyidaungsuKeyMap.swift; sourceTree = "<group>"; };
+		AA0000050000000000000005 /* BurmeseComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BurmeseComposition.swift; sourceTree = "<group>"; };
+		AA0000060000000000000006 /* Completions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Completions.swift; sourceTree = "<group>"; };
+		AA0000070000000000000007 /* KeyboardLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardLayout.swift; sourceTree = "<group>"; };
+		AA0000080000000000000008 /* LearnedWords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearnedWords.swift; sourceTree = "<group>"; };
+		AA0000090000000000000009 /* TextReplacements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextReplacements.swift; sourceTree = "<group>"; };
+		AA0000100000000000000010 /* MBoard.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = MBoard.icns; sourceTree = "<group>"; };
+		AA0000110000000000000011 /* BurmeseWords.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = BurmeseWords.txt; sourceTree = "<group>"; };
+		AA0000120000000000000012 /* BurmeseWords-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "BurmeseWords-LICENSE.txt"; sourceTree = "<group>"; };
+		AA0000130000000000000013 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AA0000140000000000000014 /* SmartSuggester.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartSuggester.swift; sourceTree = "<group>"; };
+		AA0000150000000000000015 /* AISuggester.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AISuggester.swift; sourceTree = "<group>"; };
+		AA0000210000000000000021 /* StatusBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBarController.swift; sourceTree = "<group>"; };
+		AA0000160000000000000016 /* MasterpieceYayChanZin.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = MasterpieceYayChanZin.ttf; sourceTree = "<group>"; };
+		AA0000170000000000000017 /* MBoardEN.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = MBoardEN.tiff; sourceTree = "<group>"; };
+		AA0000180000000000000018 /* MBoardMY.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = MBoardMY.tiff; sourceTree = "<group>"; };
+		AA0000220000000000000022 /* MBoardMenu.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = MBoardMenu.tiff; sourceTree = "<group>"; };
+		AA0000200000000000000020 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		CC0000010000000000000001 /* MBoard.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MBoard.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		DD0000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		EE0000010000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				EE0000020000000000000002 /* MBoard */,
+				EE0000030000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		EE0000020000000000000002 /* MBoard */ = {
+			isa = PBXGroup;
+			children = (
+				AA0000130000000000000013 /* Info.plist */,
+				AA0000010000000000000001 /* main.swift */,
+				AA0000020000000000000002 /* MBoardInputController.swift */,
+				AA0000030000000000000003 /* CandidatesPanel.swift */,
+				AA0000040000000000000004 /* PyidaungsuKeyMap.swift */,
+				AA0000140000000000000014 /* SmartSuggester.swift */,
+				AA0000150000000000000015 /* AISuggester.swift */,
+				AA0000210000000000000021 /* StatusBarController.swift */,
+				EE0000040000000000000004 /* Core */,
+				EE0000050000000000000005 /* Resources */,
+			);
+			path = MBoard;
+			sourceTree = "<group>";
+		};
+		EE0000030000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				CC0000010000000000000001 /* MBoard.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		EE0000040000000000000004 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				AA0000050000000000000005 /* BurmeseComposition.swift */,
+				AA0000060000000000000006 /* Completions.swift */,
+				AA0000070000000000000007 /* KeyboardLayout.swift */,
+				AA0000080000000000000008 /* LearnedWords.swift */,
+				AA0000090000000000000009 /* TextReplacements.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		EE0000050000000000000005 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				AA0000100000000000000010 /* MBoard.icns */,
+				AA0000170000000000000017 /* MBoardEN.tiff */,
+				AA0000180000000000000018 /* MBoardMY.tiff */,
+				AA0000220000000000000022 /* MBoardMenu.tiff */,
+				AA0000160000000000000016 /* MasterpieceYayChanZin.ttf */,
+				AA0000110000000000000011 /* BurmeseWords.txt */,
+				AA0000120000000000000012 /* BurmeseWords-LICENSE.txt */,
+				AA0000190000000000000019 /* InfoPlist.strings */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		FF0000010000000000000001 /* MBoard */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 110000020000000000000002 /* Build configuration list for PBXNativeTarget "MBoard" */;
+			buildPhases = (
+				220000010000000000000001 /* Sources */,
+				DD0000010000000000000001 /* Frameworks */,
+				220000020000000000000002 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MBoard;
+			productName = MBoard;
+			productReference = CC0000010000000000000001 /* MBoard.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		000000010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					FF0000010000000000000001 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = 110000010000000000000001 /* Build configuration list for PBXProject "MBoard" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = EE0000010000000000000001;
+			productRefGroup = EE0000030000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				FF0000010000000000000001 /* MBoard */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		220000020000000000000002 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BB0000100000000000000010 /* MBoard.icns in Resources */,
+				BB0000170000000000000017 /* MBoardEN.tiff in Resources */,
+				BB0000180000000000000018 /* MBoardMY.tiff in Resources */,
+				BB0000220000000000000022 /* MBoardMenu.tiff in Resources */,
+				BB0000160000000000000016 /* MasterpieceYayChanZin.ttf in Resources */,
+				BB0000110000000000000011 /* BurmeseWords.txt in Resources */,
+				BB0000120000000000000012 /* BurmeseWords-LICENSE.txt in Resources */,
+				BB0000190000000000000019 /* InfoPlist.strings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		220000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BB0000010000000000000001 /* main.swift in Sources */,
+				BB0000020000000000000002 /* MBoardInputController.swift in Sources */,
+				BB0000030000000000000003 /* CandidatesPanel.swift in Sources */,
+				BB0000040000000000000004 /* PyidaungsuKeyMap.swift in Sources */,
+				BB0000140000000000000014 /* SmartSuggester.swift in Sources */,
+				BB0000150000000000000015 /* AISuggester.swift in Sources */,
+				BB0000210000000000000021 /* StatusBarController.swift in Sources */,
+				BB0000050000000000000005 /* BurmeseComposition.swift in Sources */,
+				BB0000060000000000000006 /* Completions.swift in Sources */,
+				BB0000070000000000000007 /* KeyboardLayout.swift in Sources */,
+				BB0000080000000000000008 /* LearnedWords.swift in Sources */,
+				BB0000090000000000000009 /* TextReplacements.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXVariantGroup section */
+		AA0000190000000000000019 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				AA0000200000000000000020 /* en */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin XCBuildConfiguration section */
+		330000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		330000020000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			};
+			name = Release;
+		};
+		330000030000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 2;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MBoard/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.eimg.inputmethod.MBoard;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		330000040000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 2;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MBoard/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.eimg.inputmethod.MBoard;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		110000010000000000000001 /* Build configuration list for PBXProject "MBoard" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				330000010000000000000001 /* Debug */,
+				330000020000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		110000020000000000000002 /* Build configuration list for PBXNativeTarget "MBoard" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				330000030000000000000003 /* Debug */,
+				330000040000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 000000010000000000000001 /* Project object */;
+}

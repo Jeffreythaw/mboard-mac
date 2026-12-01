@@ -1,0 +1,696 @@
+import Foundation
+
+struct Completion: Equatable {
+    let title: String
+    let suffix: String
+    var learned = false
+    var isAI = false
+    enum Action: Equatable {
+        case append, replace(EnglishToken), selection, keep
+        case textReplacement(TextReplacementMatch), keepShortcut(String)
+    }
+    var action = Action.append
+
+    var keepsSpelling: Bool {
+        switch action {
+        case .keep, .keepShortcut: return true
+        default: return false
+        }
+    }
+
+    var isTextReplacement: Bool {
+        if case .textReplacement = action { return true }
+        return false
+    }
+
+    func confirmed(from original: HostContext, to result: HostContext) -> Bool {
+        guard let visible = result.before, !visible.isEmpty, result != original || keepsSpelling else { return false }
+        let before = original.before ?? "", after = original.after ?? ""
+        switch action {
+        case .keepShortcut(let input):
+            return result == original && original.document != nil && original.selection?.isEmpty != false
+                && before.hasSuffix(input)
+        case .textReplacement(let match):
+            return match.confirmed(from: original, to: result)
+        case .keep:
+            guard result == original, original.document != nil, original.selection?.isEmpty != false,
+                  let token = EnglishToken(before: before, after: after) else { return false }
+            return token.word == title
+        case .append:
+            return result.matchesCaret(in: original, before: before + suffix, after: after)
+        case .selection:
+            return result.matchesCaret(in: original, before: before + title, after: after)
+        case .replace(let token):
+            return result.matchesCaret(in: original, before: before.dropLast(token.left.count) + title,
+                                       after: String(after.dropFirst(token.right.count)))
+        }
+    }
+}
+
+extension HostContext {
+    // A host may expose a sliding window on either side of the caret.
+    func matchesCaret(in original: HostContext, before expectedLeft: String, after expectedRight: String) -> Bool {
+        guard original.document != nil, document == original.document, selection?.isEmpty != false else { return false }
+        let left = (before ?? "").utf8, right = (after ?? "").utf8
+        let leftCount = min(left.count, expectedLeft.utf8.count)
+        let rightCount = min(right.count, expectedRight.utf8.count)
+        return left.isEmpty == expectedLeft.isEmpty && right.isEmpty == expectedRight.isEmpty
+            && left.suffix(leftCount).elementsEqual(expectedLeft.utf8.suffix(leftCount))
+            && right.prefix(rightCount).elementsEqual(expectedRight.utf8.prefix(rightCount))
+    }
+}
+
+/// A decision about one verified insertion point. It is never persisted as a spelling preference.
+struct EnglishCaseChoice {
+    enum Action: Equatable {
+        case keepSpelling, afterKeptSpelling, retryLowercase, automaticInitial, undoCapitalization(original: String)
+    }
+    let action: Action
+    let caret: HostContext
+
+    func action(at context: HostContext) -> Action? {
+        guard caret.document != nil, caret == context, context.selection?.isEmpty != false else { return nil }
+        return action
+    }
+
+    @MainActor func afterBackspace(from before: HostContext, in host: BurmeseEditHost) -> Self? {
+        let after = host.context
+        guard let action = action(at: before), after != before, let left = before.before, !left.isEmpty,
+              after.matchesCaret(in: before, before: String(left.dropLast()), after: before.after ?? "")
+        else { return nil }
+        switch action {
+        case .afterKeptSpelling:
+            return Self(action: .keepSpelling, caret: after)
+        case .automaticInitial:
+            return Self(action: .retryLowercase, caret: after)
+        case .undoCapitalization(let original):
+            guard let token = EnglishToken(before: after.before ?? "", after: after.after ?? ""),
+                  token.left == original.uppercased(), token.right.isEmpty,
+                  token.replace(with: original, at: after, in: host) else { return nil }
+            return Self(action: .keepSpelling, caret: host.context)
+        default: return nil
+        }
+    }
+}
+
+/// Both segments contain only English letters and internal apostrophes. Keeping the
+/// split at the original caret lets a tap edit just the word the user inspected.
+struct EnglishToken: Equatable {
+    let left: String
+    let right: String
+    var word: String { left + right }
+
+    static func isLetter(_ c: Character) -> Bool {
+        c.isLetter && c.unicodeScalars.first?.properties.name?.hasPrefix("LATIN ") == true
+    }
+
+    static func part(_ c: Character) -> Bool { isLetter(c) || c == "'" || c == "’" }
+
+    static func standalonePronoun(at context: HostContext, before input: String) -> Self? {
+        guard let left = context.before, left.last == "i", context.document != nil,
+              context.selection?.isEmpty != false, let next = input.first,
+              next.isWhitespace || ".,!?;:’')]}”\"—…၊။".contains(next),
+              let token = Self(before: left, after: context.after ?? ""), token.left == "i",
+              token.right.isEmpty else { return nil }
+        return token
+    }
+
+    func previousWord(in before: String) -> String? {
+        let prefix = before.dropLast(left.count)
+        guard prefix.last == " " else { return nil }
+        let window = prefix.reversed().prefix(97)
+        let spaces = window.prefix { $0 == " " }.count
+        let previous = window.dropFirst(spaces).prefix(while: { !$0.isWhitespace })
+        guard spaces + previous.count < 97 else { return nil }
+        let word = String(previous.reversed())
+        guard let token = EnglishToken(before: word, after: ""), token.word == word else { return nil }
+        return word
+    }
+
+    init?(before: String, after: String) {
+        // Reject an unbroken run beyond our inspection window. Truncating and
+        // matching its tail could treat part of an address as a standalone word.
+        let leftRun = before.reversed().prefix(97).prefix { !$0.isWhitespace }
+        let rightRun = after.prefix(97).prefix { !$0.isWhitespace }
+        guard leftRun.count < 97, rightRun.count < 97 else { return nil }
+        let nearby = String(leftRun.reversed()) + rightRun
+        guard !nearby.contains(where: { "@#/_".contains($0) || $0.isNumber }),
+              !nearby.contains("://"),
+              !zip(nearby, nearby.dropFirst()).contains(where: { $0 == "." && Self.isLetter($1) })
+        else { return nil }
+        var leading = String(before.reversed().prefix(while: Self.part).reversed())
+        var trailing = String(after.prefix(while: Self.part))
+        // Opening and closing quotes belong to the surrounding sentence.
+        if trailing.isEmpty, let last = leading.last, last == "'" || last == "’",
+           leftRun.contains("‘") || leading.first == "'" { return nil }
+        while let first = leading.first, !Self.isLetter(first) { leading.removeFirst() }
+        while let last = trailing.last, !Self.isLetter(last) { trailing.removeLast() }
+        guard let first = (leading + trailing).first, Self.isLetter(first),
+              leading.count + trailing.count <= 48 else { return nil }
+        left = leading
+        right = trailing
+    }
+
+    /// Keep matching characters on both sides, including the suffix to the right
+    /// of the caret. Move only through the validated word and never delete a neighbor.
+    @MainActor
+    func replace(with target: String, at original: HostContext, in host: BurmeseEditHost) -> Bool {
+        guard original.document != nil, original.selection?.isEmpty != false,
+              host.context == original,
+              EnglishToken(before: original.before ?? "", after: original.after ?? "") == self
+        else { return false }
+        let shared = zip(word, target).prefix { $0 == $1 }.count
+        let old = word.dropFirst(shared), new = target.dropFirst(shared)
+        let tail = zip(old.reversed(), new.reversed()).prefix { $0 == $1 }.count
+        let untouched = String(old.suffix(tail))
+        let removed = String(old.dropLast(tail))
+        let inserted = String(new.dropLast(tail))
+        let prefix = String((original.before ?? "").dropLast(left.count)) + word.prefix(shared)
+        let remaining = untouched + (original.after ?? "").dropFirst(right.count)
+        let move = right.utf16.count - untouched.utf16.count
+        if move != 0 { host.moveCaret(byUTF16: move) }
+        let start = host.context
+        guard start.matchesCaret(in: original, before: prefix + removed, after: remaining),
+              (start.before ?? "").hasSuffix(removed) else { return false }
+
+        // A filtering field can reject a suggestion. Insert first so a rejection
+        // leaves the original text intact, even if the preceding letters repeat.
+        if !inserted.isEmpty {
+            host.insert(inserted)
+            let staged = host.context
+            if staged == start {
+                if move != 0 { host.moveCaret(byUTF16: -move) }
+                return false
+            }
+            guard staged.matchesCaret(in: original, before: prefix + removed + inserted, after: remaining)
+            else { return false }
+            if !removed.isEmpty { host.moveCaret(byUTF16: -inserted.utf16.count) }
+        }
+
+        var oldFragment = removed[...]
+        while !oldFragment.isEmpty {
+            let current = host.context
+            guard current.matchesCaret(in: original, before: prefix + oldFragment, after: inserted + remaining),
+                  current.before?.hasSuffix(oldFragment) == true else { return false }
+            host.deleteBackward()
+            oldFragment.removeLast()
+        }
+        let advance = untouched.utf16.count + (removed.isEmpty ? 0 : inserted.utf16.count)
+        if advance != 0 { host.moveCaret(byUTF16: advance) }
+        return host.context.matchesCaret(in: original, before: prefix + inserted + untouched,
+                                         after: String((original.after ?? "").dropFirst(right.count)))
+    }
+}
+
+struct DeferredEnglishSpace {
+    private var anchor: HostContext?
+    private var accepted = ""
+
+    mutating func remember(_ context: HostContext, accepted title: String) {
+        anchor = nil
+        accepted = title
+        guard context.document != nil, matchesAcceptedEnd(context) else { return }
+        anchor = context
+    }
+
+    // A confirmed replacement may be longer than the host's visible text window.
+    private func matchesAcceptedEnd(_ context: HostContext) -> Bool {
+        guard context.selection?.isEmpty != false, (context.after ?? "").isEmpty,
+              let left = context.before, !left.isEmpty, !accepted.isEmpty else { return false }
+        return left.hasSuffix(accepted) || accepted.hasSuffix(left)
+    }
+
+    func applies(at context: HostContext) -> Bool {
+        guard let anchor, anchor.document == context.document, matchesAcceptedEnd(context),
+              let original = anchor.before, let current = context.before else { return false }
+        if original == current { return true }
+        return (accepted.hasSuffix(original) && current.hasSuffix(original))
+            || (accepted.hasSuffix(current) && original.hasSuffix(current))
+    }
+
+    mutating func observe(_ context: HostContext) {
+        guard applies(at: context) else { anchor = nil; return }
+        if let original = anchor?.before, context.before?.count ?? 0 > original.count {
+            anchor = context
+        }
+    }
+
+    mutating func consume(before key: String, at context: HostContext) -> Bool {
+        defer { anchor = nil }
+        return applies(at: context) && key.count == 1 && key.first.map(EnglishToken.isLetter) == true
+    }
+}
+
+/// Owns only a contiguous run of verified key insertions. A separator stages
+/// the word until the next input so deleting it immediately cancels learning.
+struct EnglishTypingHistory {
+    struct Entry {
+        let word: String
+        let previous: String?
+        let intentionalCase: Bool
+    }
+    private var anchor: HostContext?
+    private var current: Entry?
+    private var picked = false
+    private var separator: Character?
+    var awaitsSettlement: Bool { current != nil && separator != nil && separator != "." && separator != ":" && !picked }
+
+    mutating func settled(at context: HostContext) -> Entry? {
+        guard anchor == context, awaitsSettlement else { return nil }
+        picked = true // Already counted. Keep the boundary for the next word.
+        return current
+    }
+
+    mutating func finish() -> Entry? {
+        defer { self = Self() }
+        return separator != nil && !picked ? current : nil
+    }
+
+    mutating func observe(_ context: HostContext) {
+        if anchor != context { self = Self() }
+    }
+
+    mutating func accepted(_ word: String, from before: HostContext, to after: HostContext) -> String? {
+        observe(before)
+        let previous = current?.previous
+        current = Entry(word: word, previous: previous, intentionalCase: false)
+        picked = true
+        separator = nil
+        anchor = after
+        return previous
+    }
+
+    mutating func deleted(from before: HostContext, to after: HostContext) {
+        observe(before)
+        guard let entry = current, let old = before.before, !old.isEmpty,
+              after.matchesCaret(in: before, before: String(old.dropLast()), after: before.after ?? "")
+        else { self = Self(); return }
+        anchor = after
+        if separator != nil { separator = nil; return }
+        let shorter = String(entry.word.dropLast())
+        current = shorter.isEmpty ? nil : Entry(word: shorter, previous: entry.previous, intentionalCase: entry.intentionalCase)
+        picked = false
+    }
+
+    mutating func inserted(_ text: String, from before: HostContext, to after: HostContext,
+                           automaticInitial: Bool = false) -> Entry? {
+        observe(before)
+        guard before != after, before.selection?.isEmpty != false,
+              after.matchesCaret(in: before, before: (before.before ?? "") + text, after: before.after ?? ""),
+              let key = text.last else { self = Self(); return nil }
+        let startsAfterSpace = text.count == 2 && text.first == " " && EnglishToken.isLetter(key)
+            && (picked || Language.english.needsWordSpace(before: String(key), at: before))
+        guard text.count == 1 || startsAfterSpace else { self = Self(); return nil }
+        if startsAfterSpace { separator = " " }
+        let boundary = separator
+        let previous = boundary == " " ? current?.word : nil
+        var completed: Entry?
+        if let boundary {
+            // A period followed directly by a letter may be part of an address.
+            if (boundary != "." && boundary != ":") || key.isWhitespace { completed = finish() }
+            else { self = Self() }
+        }
+        anchor = after
+        if EnglishToken.part(key) {
+            let word = (current?.word ?? "") + String(key)
+            guard let token = EnglishToken(before: after.before ?? "", after: after.after ?? ""),
+                  token.right.isEmpty, token.left == word else { self = Self(); return completed }
+            current = Entry(word: word, previous: current?.previous ?? previous,
+                            intentionalCase: current?.intentionalCase ?? !automaticInitial)
+            picked = false
+        } else if let entry = current, let last = entry.word.last, EnglishToken.isLetter(last),
+                  key.isWhitespace || ".,!?;:".contains(key) {
+            separator = key
+        } else { self = Self() }
+        return completed
+    }
+}
+
+enum Completions {
+    // A short allowlist also works without an installed English spelling dictionary.
+    private static let joinedPhrases = [
+        "thank you", "see you", "good morning", "how are", "are you",
+        "can you", "let me", "call me", "miss you", "love you", "on my", "of course",
+        "a lot", "for you", "see ya", "right now", "talk soon", "take care"
+    ]
+    // Index prefixes only after the user has started the second word. For
+    // shared prefixes (e.g. seey), the phrase list supplies the tie-breaker.
+    private static let joinedPrefixes: [String: String] = {
+        var index = [String: String]()
+        for phrase in joinedPhrases {
+            let words = phrase.split(separator: " ")
+            var prefix = String(words[0])
+            for letter in words[1] {
+                prefix.append(letter)
+                if index[prefix] == nil || prefix.count == phrase.count - 1 {
+                    index[prefix] = phrase
+                }
+            }
+        }
+        return index
+    }()
+
+    static func joinedPhrase(for token: EnglishToken, allCaps: Bool) -> Completion? {
+        let source = token.word
+        guard let phrase = joinedPrefixes[key(source)],
+              let space = phrase.firstIndex(of: " ") else { return nil }
+        let joined = phrase.replacingOccurrences(of: " ", with: "")
+        guard token.right.isEmpty || source.count == joined.count else { return nil }
+        let boundary = phrase.distance(from: phrase.startIndex, to: space)
+        var title = String(source.prefix(boundary)) + " " + source.dropFirst(boundary)
+        title += joined.dropFirst(source.count)
+        if allCaps || source == source.uppercased() { title = title.uppercased() }
+        return Completion(title: title, suffix: "", action: .replace(token))
+    }
+
+    static func englishSuggestions(_ token: EnglishToken, apple: [String], guesses: [String],
+                                   learned: [String], allCaps: Bool, personalCase: [String: String] = [:]) -> [Completion] {
+        let source = token.word
+        var choices: [Completion] = []
+        var seen = Set([key(source)])
+        func offer(_ spelling: String) {
+            guard choices.count < 3, seen.insert(key(spelling)).inserted else { return }
+            let title: String
+            if allCaps || source == source.uppercased() { title = spelling.uppercased() }
+            else if source.first?.isUppercase == true { title = spelling.prefix(1).uppercased() + spelling.dropFirst() }
+            else { title = spelling }
+            choices.append(Completion(title: title, suffix: "", action: .replace(token)))
+        }
+        func offerSplit(_ phrase: String) {
+            guard let space = phrase.firstIndex(of: " ") else { return }
+            let boundary = phrase.distance(from: phrase.startIndex, to: space)
+            offer(String(source.prefix(boundary)) + " " + source.dropFirst(boundary))
+        }
+        if let phrase = joinedPhrase(for: token, allCaps: allCaps) {
+            choices.append(phrase)
+            seen.insert(key(phrase.title))
+        }
+        let literal = key(source)
+        let learnedWord = learned.first { key($0) == literal }
+        let known = learnedWord != nil
+        let preferredCase = personalCase[literal]
+        let sameSpelling = (preferredCase ?? learnedWord) == source
+        let contraction = contractions[literal]
+        let secondaryContraction = contraction != nil && (ambiguousContractions.contains(literal) || known)
+        // Prefer an established correction over a speculative dictionary split.
+        if !sameSpelling, let correction = commonTypos[literal] { offer(correction) }
+        if let contraction, !secondaryContraction { offer(contraction) }
+        if known, !allCaps, source == source.lowercased(), let spelling = preferredCase,
+           spelling != source, spelling.caseInsensitiveCompare(source) == .orderedSame {
+            choices.append(Completion(title: spelling, suffix: "", learned: true, action: .replace(token)))
+        }
+        // A spelling dictionary may itself propose a missed space. Accept only
+        // splits which preserve every typed letter and introduce one space.
+        for guess in guesses where choices.isEmpty && !known && contraction == nil {
+            let parts = guess.components(separatedBy: " ")
+            if parts.count == 2, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isLetter) }),
+               key(parts.joined()) == key(source) { offerSplit(guess) }
+        }
+        let spellings = guesses.filter { !$0.isEmpty && $0.allSatisfy(EnglishToken.part) && key($0) != literal }
+        if token.right.isEmpty {
+            let extensionsOfPrefix = spellings.filter { key($0).hasPrefix(literal) }
+            let completions = matches(before: source, language: .english, apple: apple + extensionsOfPrefix,
+                                      learned: learned, allCaps: allCaps).map {
+                candidate -> Completion in
+                guard candidate.learned, !allCaps, let spelling = personalCase[key(candidate.title)],
+                      source == source.lowercased() || spelling.hasPrefix(source),
+                      spelling.caseInsensitiveCompare(candidate.title) == .orderedSame,
+                      spelling != candidate.title else { return candidate }
+                return Completion(title: spelling, suffix: "", learned: true, action: .replace(token))
+            }
+            let contractionKey = contraction.map(key)
+            let alternatives = known ? [] : spellings.filter { !key($0).hasPrefix(literal) && key($0) != contractionKey }
+            if let swap = alternatives.first(where: { isAdjacentSwap(literal, key($0)) }) { offer(swap) }
+            let slots = alternatives.isEmpty && !secondaryContraction ? 3 : 2
+            for candidate in completions where choices.count < slots && seen.insert(key(candidate.title)).inserted {
+                choices.append(candidate)
+            }
+            if let contraction, secondaryContraction {
+                if choices.isEmpty {
+                    choices.append(Completion(title: source, suffix: "", learned: known, action: .keep))
+                }
+                offer(contraction)
+            }
+            for guess in alternatives { offer(guess) }
+            for candidate in completions where choices.count < 3 && seen.insert(key(candidate.title)).inserted {
+                choices.append(candidate)
+            }
+        } else {
+            if let contraction, secondaryContraction { offer(contraction) }
+            if !known { for guess in spellings { offer(guess) } }
+        }
+        // Keep the literal available beside a correction, even when all three slots are contested.
+        if source == "i" && !choices.contains(where: { $0.title == "I" }) {
+            choices.insert(Completion(title: "I", suffix: "", action: .replace(token)), at: 0)
+        }
+        let correction = choices.first { candidate in
+            if case .replace = candidate.action { return true }
+            return false
+        }
+        if let correction,
+           !choices.contains(where: { $0.action == .keep }) {
+            let first = choices[0]
+            let second = first == correction ? choices.dropFirst().first : correction
+            choices = [first, second].compactMap { $0 }
+            choices.append(Completion(title: source, suffix: "", action: .keep))
+        }
+        return choices
+    }
+
+    private static let commonTypos = ["teh": "the", "helo": "hello", "thier": "their",
+                                      "recieve": "receive", "adn": "and", "becuase": "because"]
+
+    // Removing one apostrophe gives an exact lookup, even if UIKit considers
+    // the typed form valid or the installed spelling dictionary is unavailable.
+    private static let contractions = Dictionary(uniqueKeysWithValues: """
+        I'm I've I'll I'd you're you've you'll you'd we're we've we'll we'd they're they've they'll they'd
+        he's he'll he'd she's she'll she'd it's it'll it'd that's that'll that'd there's there'll there'd
+        what's who's how's let's isn't aren't wasn't weren't don't doesn't didn't can't couldn't won't
+        wouldn't shouldn't haven't hasn't hadn't mustn't needn't could've would've should've might've y'all
+        """.split(whereSeparator: \.isWhitespace).map {
+            (key(String($0)).replacingOccurrences(of: "'", with: ""), String($0))
+        })
+    private static let ambiguousContractions: Set<String> = [
+        "ill", "id", "were", "well", "wed", "hell", "hed", "shell", "shed", "its", "lets", "cant", "wont", "hows", "whats"
+    ]
+
+    static func isCommonEnglishTypo(_ word: String) -> Bool {
+        let spelling = key(word)
+        return commonTypos[spelling] != nil || (contractions[spelling] != nil && !ambiguousContractions.contains(spelling))
+    }
+
+    private static func isAdjacentSwap(_ input: String, _ guess: String) -> Bool {
+        let a = Array(input), b = Array(guess)
+        guard a.count == b.count, let i = a.indices.first(where: { a[$0] != b[$0] }),
+              i + 1 < a.count, a[i] == b[i + 1], a[i + 1] == b[i] else { return false }
+        return a.dropFirst(i + 2).elementsEqual(b.dropFirst(i + 2))
+    }
+
+    static func selectedBurmese(_ selected: String, learned: [String]) -> [Completion] {
+        guard !selected.isEmpty, selected.unicodeScalars.count <= 48,
+              selected.unicodeScalars.allSatisfy({ (0x1000...0x103F).contains($0.value) }) else { return [] }
+        return matches(before: selected, language: .burmese, learned: learned).compactMap {
+            guard $0.title.utf8.starts(with: selected.utf8) else { return nil }
+            var candidate = $0
+            candidate.action = .selection
+            return candidate
+        }
+    }
+
+    private static let english = """
+    hello help helpful here home hope how good goodbye morning night nice next
+    please thank thanks tomorrow today tonight time together there their then
+    meeting message minutes much welcome weekend work working would what when
+    where which will with without yes yesterday you your keyboard language
+    I'll I'm I've I'd don't didn't doesn't can't couldn't won't wouldn't
+    you're we're they're that's there's let's isn't aren't wasn't
+    """.split(whereSeparator: \.isWhitespace).map(String.init)
+
+    private static let everydayEnglish = Set(english.map(key))
+    static func isEverydayEnglish(_ word: String) -> Bool { everydayEnglish.contains(key(word)) }
+
+    // Everyday & office/work phrases take precedence over the alphabetical word-break dictionary.
+    private static let conversational = """
+    မင်္ဂလာပါ မင်္ဂလာ မြန်မာ မြန်မာစာ မြန်မာနိုင်ငံ မနက်ဖြန် မနက်ခင်း မသိသေးဘူး မရသေးဘူး မဟုတ်ဘူး မလိုပါဘူး မေးချင်လို့ပါ
+    ကျေးဇူးတင်ပါတယ် ကျေးဇူးပါ ကျွန်တော် ကျွန်မ ကျောင်း ကျောင်းသား ကျန်းမာရေး ကောင်းပါတယ် ကောင်းတယ် ကိစ္စမရှိပါဘူး ကူညီပေးပါ ကုမ္ပဏီ ကွန်ပျူတာ
+    ခဏစောင့်ပါ ခဏလေး ခင်ဗျာ ခွင့်ပြုပါ ချက်ချင်း ချိတ်ဆက်ပေးပါ
+    ဂရုစိုက်ပါ ဂုဏ်ယူပါတယ်
+    ငါ ငါ့ကို ငါတို့ ငွေပေးချေမှု ငွေစာရင်း
+    စာ စာအုပ် စာရင်း စာချုပ် စာရွက်စာတမ်း စစ်ဆေးပေးပါ စစ်ကြည့်ပေးပါ စောင့်ပေးပါ စောင့်နေတယ် စားပြီးပြီလား စားပြီးပြီ စကားပြော စီစဉ်ပေးပါ ဈေးနှုန်း
+    ဆက်သွယ်ပေးပါ ဆောင်ရွက်ပေးပါ ဆွေးနွေးချင်ပါတယ် ဆရာ ဆိုင်
+    ညနေ ညီလေး ညှိနှိုင်းပေးပါ
+    တောင်းပန်ပါတယ် တစ်ချက်ကြည့်ပေးပါ တင်ပြအပ်ပါတယ် တိုက်စစ်ပေးပါ တာဝန် တနင်္လာနေ့ တနင်္ဂနွေနေ့
+    ထည့်ပေးပါ ထပ်ပို့ပေးပါ ထင်ပါတယ် ထုတ်ပေးပါ ထမင်းစားပြီးပြီလား
+    ဒီနေ့ ဒီည ဒီမှာ ဒါပေမဲ့ ဒါဆိုရင် ဒီအတိုင်းပဲ
+    နေကောင်းလား နေကောင်းပါတယ် နားလည်ပါတယ် နောက်မှ နောက်မှပြောမယ် နိုင်ငံ နည်းပညာ နှစ်သစ်
+    ပါ ပါတယ် ပေးပါ ပို့ပေးပါ ပို့ထားပါတယ် ပြီးပြီ ပြီးရင်ပြောမယ် ပြင်ပေးပါ ပြန်ပို့ပေးပါ ပြန်ပြောမယ် ပြန်ခေါ်မယ် ပြန်လာပြီ ပြန်တွေ့မယ် ပြဿနာ
+    ဖုန်းဆက်မယ် ဖိုင်ပို့ပေးပါ ဖျက်ပေးပါ ဖတ်ကြည့်ပေးပါ ဖွင့်ပေးပါ
+    ဘယ်မှာလဲ ဘယ်တော့လဲ ဘယ်အချိန်လဲ ဘယ်လောက်လဲ ဘယ်လိုလဲ ဘာလုပ်နေလဲ ဘာဖြစ်လို့လဲ
+    ယနေ့ ယခု ယူလာပေးပါ
+    ရပါတယ် ရတယ် ရောက်ပြီလား ရောက်ပြီ ရောက်တော့မယ် ရန်ကုန် ရုံး ရက်စွဲ ရွေးပေးပါ ရေးပေးပါ
+    လုပ်ပေးပါ လိုအပ်ပါတယ် လက်ခံရရှိပါတယ် လောလောဆယ် လာနေပြီ လာတော့မယ် လုံးဝ လွယ်ကူပါတယ် လျှောက်လွှာ
+    ဝမ်းသာပါတယ် ဝယ်ယူရန် ဝန်ထမ်း
+    သိပါပြီ သဘောတူပါတယ် သဘောပေါက်ပြီ သတိရတယ် သတင်း သူငယ်ချင်း သုံးကြည့်ပါ သွားမယ် သေချာပါတယ် သတ်မှတ်ချက်
+    ဟုတ်ကဲ့ ဟုတ်ပါတယ် ဟုတ်တယ် ဟိုမှာ
+    အဆင်ပြေပါတယ် အဆင်ပြေလား အဆင်ပြေတယ် အကြောင်းပြန်ပေးပါ အတည်ပြုပေးပါ အခု အခုပဲ အလုပ် အိမ် အိမ်ပြန်ရောက်ပြီ အချိန် အစည်းအဝေး အချက်အလက် အကူအညီ အရမ်းကောင်းတယ် အားလုံး
+    """.split(whereSeparator: \.isWhitespace).map(String.init)
+
+    private static let conversationalWords = Set(conversational)
+
+    static func englishPrefix(in text: String) -> String {
+        let tail = text.reversed().prefix(while: EnglishToken.part).reversed()
+        return String(tail.drop(while: { !EnglishToken.isLetter($0) }))
+    }
+
+    static func key(_ word: String) -> String {
+        word.lowercased().replacingOccurrences(of: "’", with: "'")
+    }
+
+    private static func burmesePrefixes(in text: String) -> [String] {
+        let run = Array(text.unicodeScalars.suffix(48).reversed().prefix {
+            (0x1000...0x103F).contains($0.value)
+        }.reversed())
+        return run.indices.compactMap { i in
+            guard (0x1000...0x102A).contains(run[i].value), i == 0 || run[i-1].value != 0x1039 else { return nil }
+            return String(String.UnicodeScalarView(run[i...]))
+        }
+    }
+
+    private static func insideBurmeseWord(_ prefixes: [String], after right: String?, learned: [String]) -> Bool {
+        guard let right, let first = right.unicodeScalars.first else { return false }
+        if (0x102B...0x103E).contains(first.value) { return true }
+        guard (0x1000...0x102A).contains(first.value) || first.value == 0x103F else { return false }
+        let continuation = right.unicodeScalars.prefix(48).prefix { (0x1000...0x103F).contains($0.value) }
+        let endings = String(continuation)
+        let savedWords = Set(learned)
+        for prefix in prefixes {
+            var word = prefix
+            for character in endings {
+                word.append(character)
+                if conversationalWords.contains(word) || savedWords.contains(word) || BurmeseWordList.shared.contains(word) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private static func overlapsBurmeseContinuation(_ suffix: String, after right: String?) -> Bool {
+        guard let right, !right.isEmpty else { return false }
+        if suffix.first == right.first { return true }
+        // A longer candidate can also end with the next word in unspaced text.
+        return suffix.indices.contains { right.unicodeScalars.starts(with: suffix[$0...].unicodeScalars) }
+    }
+
+    static func matches(before: String, after: String? = nil, language: Language, apple: [String] = [],
+                        learned: [String] = [], allCaps: Bool = false, limit: Int = 5) -> [Completion] {
+        let prefixes = language == .english ? [englishPrefix(in: before)] : burmesePrefixes(in: before)
+        if language == .burmese, insideBurmeseWord(prefixes, after: after, learned: learned) { return [] }
+        for prefix in prefixes where !prefix.isEmpty {
+            let needle = key(prefix)
+            var result = [Completion]()
+            var seen = Set<String>()
+            func add(_ word: String, learned: Bool = false) {
+                guard result.count < limit else { return }
+                let normalized = key(word)
+                guard normalized.utf8.starts(with: needle.utf8), normalized != needle,
+                      seen.insert(normalized).inserted else { return }
+                let rest = word.unicodeScalars.dropFirst(prefix.unicodeScalars.count)
+                let caps = language == .english && (allCaps || (prefix.filter(\.isLetter).count > 1 && prefix == prefix.uppercased()))
+                let suffix: String
+                if caps { suffix = String(rest).uppercased() }
+                else if learned && language == .english {
+                    // A previous tap may have been in an all-caps field. Use
+                    // dictionary spelling for names such as iPhone when available.
+                    let spelling = apple.first { key($0) == normalized && $0 != $0.uppercased() }
+                    suffix = spelling.map { String($0.unicodeScalars.dropFirst(prefix.unicodeScalars.count)) }
+                        ?? String(rest).lowercased()
+                }
+                else { suffix = String(rest) }
+                if language == .burmese, overlapsBurmeseContinuation(suffix, after: after) { return }
+                result.append(Completion(title: prefix + suffix, suffix: suffix, learned: learned))
+            }
+
+            for word in learned where result.count < limit { add(word, learned: true) }
+            if language == .english {
+                // Keep one familiar everyday completion alongside Apple's leading choices.
+                for word in apple {
+                    if result.count >= 2 { break }
+                    add(word)
+                }
+                for word in english where result.count < limit { add(word) }
+                for word in apple where result.count < limit { add(word) }
+            } else {
+                for word in conversational where result.count < limit { add(word) }
+                if result.count < limit {
+                    for word in BurmeseWordList.shared.matches(prefix, limit: limit + 1) { add(word) }
+                }
+            }
+            if !result.isEmpty { return result }
+        }
+        return []
+    }
+}
+
+private struct BurmeseWordList {
+    static let shared = BurmeseWordList()
+    private let words: [ArraySlice<UInt8>]
+
+    private init() {
+        #if SWIFT_PACKAGE
+        let bundle = Bundle.module
+        #else
+        let bundle = Bundle.main
+        #endif
+        guard let url = bundle.url(forResource: "BurmeseWords", withExtension: "txt"),
+              let data = try? Data(contentsOf: url) else { words = []; return }
+        words = Array(data).split(separator: 10)
+    }
+
+    private func lowerBound(_ needle: String.UTF8View) -> Int {
+        // The bundled lines are sorted by UTF-8. Search by bytes so a partial
+        // Myanmar grapheme can match its continuation without scanning the list.
+        var low = 0, high = words.count
+        while low < high {
+            let mid = low + (high - low) / 2
+            if words[mid].lexicographicallyPrecedes(needle) { low = mid + 1 }
+            else { high = mid }
+        }
+        return low
+    }
+
+    func contains(_ word: String) -> Bool {
+        let bytes = word.utf8
+        let index = lowerBound(bytes)
+        return index < words.count && words[index].elementsEqual(bytes)
+    }
+
+    func matches(_ prefix: String, limit: Int = 6) -> [String] {
+        let needle = prefix.utf8
+        let start = lowerBound(needle)
+        // Collect up to 96 prefix matches, then rank natural everyday words ahead of long dictionary glosses.
+        let slice = words[start...].prefix(96).prefix(while: { $0.starts(with: needle) })
+        let candidates = slice.map { String(decoding: $0, as: UTF8.self) }.filter { $0 != prefix }
+        let ranked = candidates.enumerated().sorted { a, b in
+            let scoreA = Self.rankScore(a.element, prefixLen: prefix.unicodeScalars.count)
+            let scoreB = Self.rankScore(b.element, prefixLen: prefix.unicodeScalars.count)
+            if scoreA != scoreB { return scoreA < scoreB }
+            return a.offset < b.offset
+        }
+        return Array(ranked.prefix(limit).map(\.element))
+    }
+
+    private static func rankScore(_ word: String, prefixLen: Int) -> Int {
+        let scalars = word.unicodeScalars.count
+        let added = max(1, scalars - prefixLen)
+        var penalty = added
+        // Penalize formal dictionary citation endings ("...သည်", "...သော") when shorter natural words exist
+        if scalars > 6 && (word.hasSuffix("သည်") || word.hasSuffix("သော") || word.hasSuffix("ခြင်း")) {
+            penalty += 12
+        }
+        if scalars > 14 {
+            penalty += (scalars - 14) * 2
+        }
+        return penalty
+    }
+}
