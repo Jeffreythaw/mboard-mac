@@ -113,7 +113,7 @@ final class SmartSuggester {
     func recordBigram(previous: String?, current: String) {
         guard let prev = previous?.trimmingCharacters(in: .whitespacesAndNewlines),
               !prev.isEmpty, !current.isEmpty, prev.count <= 48, current.count <= 48 else { return }
-        let key = prev.lowercased()
+        let key = Completions.key(prev)
         var bucket = bigrams[key] ?? [:]
         bucket[current, default: 0] += 1
         bigrams[key] = bucket
@@ -131,9 +131,9 @@ final class SmartSuggester {
         var out: [Completion] = []
         var seen = Set<String>()
 
-        if let learnedMap = bigrams[key.lowercased()] {
+        if let learnedMap = bigrams[Completions.key(key)] {
             let sorted = learnedMap.sorted { $0.value > $1.value }.map(\.key)
-            for w in sorted where out.count < limit && seen.insert(w.lowercased()).inserted {
+            for w in sorted where out.count < limit && seen.insert(Completions.key(w)).inserted {
                 out.append(Completion(title: w, suffix: w, learned: true))
             }
         }
@@ -149,24 +149,41 @@ final class SmartSuggester {
         return out
     }
 
+    /// Myanmar suggestion blend (U1 / Phase A1):
+    /// 1. Learned words already sorted by `LearnedWords.ranking` —
+    ///    predecessor context first, then decayed weight (picks accumulate faster than typed).
+    /// 2. Personal bigram prefix hits for `previousWord` (count order).
+    /// 3. Conversational allowlist (`Completions.matches` without re-injecting learned).
+    /// 4. Dictionary `rankScore` remainder from `BurmeseWords.txt`.
+    /// Callers should pass `learned` from `LearnedWordStore.ranking(for:previous:)`.
     func burmeseSuggestions(before: String, previousWord: String?, learned: [String], limit: Int = 5) -> [Completion] {
         var results: [Completion] = []
         var seen = Set<String>()
 
-        // 1. Bigram-boosted prefix matches if we know the preceding word
-        if let prev = previousWord?.lowercased(), let nextMap = bigrams[prev] {
+        func appendLearnedPrefix(_ candidate: String) {
+            guard results.count < limit,
+                  candidate != before,
+                  candidate.unicodeScalars.starts(with: before.unicodeScalars),
+                  seen.insert(candidate).inserted else { return }
+            let suffix = String(candidate.unicodeScalars.dropFirst(before.unicodeScalars.count))
+            results.append(Completion(title: candidate, suffix: suffix, learned: true))
+        }
+
+        // 1. Context-ranked + frequency-ranked learned list from the store.
+        for word in learned where results.count < limit {
+            appendLearnedPrefix(word)
+        }
+
+        // 2. Bigram-boosted prefix matches if we know the preceding word.
+        if let prev = previousWord.map(Completions.key), let nextMap = bigrams[prev] {
             let rankedNext = nextMap.sorted { $0.value > $1.value }.map(\.key)
             for candidate in rankedNext where results.count < limit {
-                if candidate != before, candidate.unicodeScalars.starts(with: before.unicodeScalars),
-                   seen.insert(candidate).inserted {
-                    let suffix = String(candidate.unicodeScalars.dropFirst(before.unicodeScalars.count))
-                    results.append(Completion(title: candidate, suffix: suffix, learned: true))
-                }
+                appendLearnedPrefix(candidate)
             }
         }
 
-        // 2. MBoardCore conversational + learned + frequency-scored 41k BurmeseWords.txt
-        let core = Completions.matches(before: before, language: .burmese, learned: learned, limit: limit)
+        // 3–4. Conversational allowlist, then frequency-scored dictionary (no learned re-pass).
+        let core = Completions.matches(before: before, language: .burmese, learned: [], limit: limit)
         for item in core where results.count < limit && seen.insert(item.title).inserted {
             results.append(item)
         }
@@ -259,5 +276,13 @@ final class SmartSuggester {
                 try? data.write(to: url, options: .atomic)
             }
         }
+    }
+
+    /// Headless-test seam: swap in-memory bigrams without writing `learned-bigrams.json`.
+    func withBigramsForTesting(_ value: [String: [String: Int]], perform: () -> Void) {
+        let previous = bigrams
+        bigrams = value
+        defer { bigrams = previous }
+        perform()
     }
 }

@@ -172,7 +172,7 @@ final class MBoardInputController: IMKInputController {
                 englishWord.removeLast()
                 scheduleEnglishCandidates(for: client)
             } else {
-                previousCompletedWord = nil
+                clearPreviousWordContext()
                 CandidatesPanel.shared.hide()
             }
             return false
@@ -190,7 +190,7 @@ final class MBoardInputController: IMKInputController {
             return false
         case kVK_Return, kVK_ANSI_KeypadEnter:
             finalizeTypedEnglishWord()
-            previousCompletedWord = nil
+            clearPreviousWordContext()
             CandidatesPanel.shared.hide()
             return false
         default:
@@ -212,10 +212,17 @@ final class MBoardInputController: IMKInputController {
             scheduleEnglishCandidates(for: client)
         } else {
             finalizeTypedEnglishWord()
-            previousCompletedWord = nil
+            clearPreviousWordContext()
             CandidatesPanel.shared.hide()
         }
         return false
+    }
+
+    /// Drop sentence-level predecessor context and re-rank the learned caches without it.
+    private func clearPreviousWordContext() {
+        guard previousCompletedWord != nil else { return }
+        previousCompletedWord = nil
+        refreshLearnedWords()
     }
 
     private func finalizeTypedEnglishWord() {
@@ -225,7 +232,7 @@ final class MBoardInputController: IMKInputController {
         }
         let completed = englishWord
         englishWord = ""
-        LearnedWordStore.shared.record(completed, language: .english, typed: true)
+        LearnedWordStore.shared.record(completed, language: .english, previous: previousCompletedWord, typed: true)
         SmartSuggester.shared.recordBigram(previous: previousCompletedWord, current: completed)
         previousCompletedWord = completed
         refreshLearnedWords()
@@ -311,7 +318,7 @@ final class MBoardInputController: IMKInputController {
                 if !committedWordPrefix.isEmpty {
                     committedWordPrefix.unicodeScalars.removeLast()
                 } else {
-                    previousCompletedWord = nil
+                    clearPreviousWordContext()
                 }
                 CandidatesPanel.shared.hide()
                 return false
@@ -506,7 +513,7 @@ final class MBoardInputController: IMKInputController {
         SmartSuggester.shared.clearBigrams()
         learnedBurmese = []
         learnedEnglish = []
-        previousCompletedWord = nil
+        previousCompletedWord = nil // store already empty; skip refreshLearnedWords
     }
 
     // MARK: - Candidate Application & Merging
@@ -545,7 +552,7 @@ final class MBoardInputController: IMKInputController {
                 }
             }
 
-            LearnedWordStore.shared.record(completion.title, language: .english)
+            LearnedWordStore.shared.record(completion.title, language: .english, previous: previousCompletedWord)
             SmartSuggester.shared.recordBigram(previous: previousCompletedWord, current: completion.title)
             previousCompletedWord = completion.title
             refreshLearnedWords()
@@ -556,7 +563,7 @@ final class MBoardInputController: IMKInputController {
             CandidatesPanel.shared.hide()
             client.insertText(textToInsert, replacementRange: notFoundRange)
 
-            LearnedWordStore.shared.record(completion.title, language: .burmese)
+            LearnedWordStore.shared.record(completion.title, language: .burmese, previous: previousCompletedWord)
             SmartSuggester.shared.recordBigram(previous: previousCompletedWord, current: completion.title)
             previousCompletedWord = completion.title
             refreshLearnedWords()
@@ -576,36 +583,62 @@ final class MBoardInputController: IMKInputController {
             CandidatesPanel.shared.hide()
             return
         }
-        let base = SmartSuggester.shared.burmeseSuggestions(
-            before: fullBefore,
-            previousWord: previousCompletedWord,
+        let snapshotBefore = fullBefore
+        let prevWord = previousCompletedWord
+        let markedLen = (displayText(composition.text) as NSString).length
+        let caret = caretScreenRect(from: client, markedLength: markedLen)
+
+        // Paint immediately with the last context-ranked cache, then refresh from store.
+        let immediate = SmartSuggester.shared.burmeseSuggestions(
+            before: snapshotBefore,
+            previousWord: prevWord,
             learned: learnedBurmese,
             limit: 5
         )
-        let markedLen = (displayText(composition.text) as NSString).length
-        let caret = caretScreenRect(from: client, markedLength: markedLen)
-        if base.isEmpty {
+        if immediate.isEmpty {
             CandidatesPanel.shared.hide()
         } else {
-            CandidatesPanel.shared.show(base, near: caret)
+            CandidatesPanel.shared.show(immediate, near: caret)
         }
 
-        let snapshotBefore = fullBefore
-        let prevWord = previousCompletedWord
-        AISuggester.shared.requestCompletions(
-            prefix: snapshotBefore,
-            previousWord: prevWord,
-            language: .burmese
-        ) { [weak self, weak lastClient] aiItems in
-            guard let self, let activeClient = lastClient,
-                  self.activeLanguage == .burmese,
+        Task { @MainActor [weak self, weak lastClient] in
+            guard let self else { return }
+            let ranking = await LearnedWordStore.shared.ranking(for: .burmese, previous: prevWord)
+            guard self.activeLanguage == .burmese,
                   (self.committedWordPrefix + self.finalizedText(self.composition.text)) == snapshotBefore else { return }
-            let merged = Self.mergeWithAI(base: base, ai: aiItems, limit: 5)
+            self.learnedBurmese = ranking.words
+            let base = SmartSuggester.shared.burmeseSuggestions(
+                before: snapshotBefore,
+                previousWord: prevWord,
+                learned: ranking.words,
+                limit: 5
+            )
+            guard let activeClient = lastClient else { return }
             let updatedCaret = self.caretScreenRect(
                 from: activeClient,
                 markedLength: (self.displayText(self.composition.text) as NSString).length
             )
-            CandidatesPanel.shared.show(merged, near: updatedCaret, preserveSelection: true)
+            if base.isEmpty {
+                CandidatesPanel.shared.hide()
+            } else {
+                CandidatesPanel.shared.show(base, near: updatedCaret, preserveSelection: true)
+            }
+
+            AISuggester.shared.requestCompletions(
+                prefix: snapshotBefore,
+                previousWord: prevWord,
+                language: .burmese
+            ) { [weak self, weak lastClient] aiItems in
+                guard let self, let activeClient = lastClient,
+                      self.activeLanguage == .burmese,
+                      (self.committedWordPrefix + self.finalizedText(self.composition.text)) == snapshotBefore else { return }
+                let merged = Self.mergeWithAI(base: base, ai: aiItems, limit: 5)
+                let aiCaret = self.caretScreenRect(
+                    from: activeClient,
+                    markedLength: (self.displayText(self.composition.text) as NSString).length
+                )
+                CandidatesPanel.shared.show(merged, near: aiCaret, preserveSelection: true)
+            }
         }
     }
 
@@ -675,7 +708,7 @@ final class MBoardInputController: IMKInputController {
         committedWordPrefix = ""
         englishWord = ""
         if !keepPreviousWord {
-            previousCompletedWord = nil
+            clearPreviousWordContext()
         }
     }
 
@@ -704,19 +737,23 @@ final class MBoardInputController: IMKInputController {
               word.unicodeScalars.allSatisfy({ (0x1000...0x103F).contains($0.value) }) else {
             return nil
         }
-        LearnedWordStore.shared.record(word, language: .burmese, typed: true)
+        LearnedWordStore.shared.record(word, language: .burmese, previous: previousCompletedWord, typed: true)
         SmartSuggester.shared.recordBigram(previous: previousCompletedWord, current: word)
         refreshLearnedWords()
         return word
     }
 
     private func refreshLearnedWords() {
+        let previous = previousCompletedWord
         Task { @MainActor [weak self] in
-            async let my = LearnedWordStore.shared.ranked(for: .burmese)
-            async let en = LearnedWordStore.shared.ranked(for: .english)
-            let (burmeseList, englishList) = await (my, en)
-            self?.learnedBurmese = burmeseList
-            self?.learnedEnglish = englishList
+            // MM uses previous-aware ranking for the immediate candidate paint path.
+            // EN keeps an uncontextualized cache here (full EN context ranking is U7);
+            // scheduleEnglishCandidates still passes previousWord into SmartSuggester for bigrams.
+            async let my = LearnedWordStore.shared.ranking(for: .burmese, previous: previous)
+            async let en = LearnedWordStore.shared.ranking(for: .english, previous: nil)
+            let (burmeseRanking, englishRanking) = await (my, en)
+            self?.learnedBurmese = burmeseRanking.words
+            self?.learnedEnglish = englishRanking.words
         }
     }
 }
