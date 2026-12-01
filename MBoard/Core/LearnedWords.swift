@@ -26,18 +26,31 @@ struct LearnedWords: Codable {
         var personalCase = [String: String]()
     }
 
+    /// Typed-only words must reach this many uses before they appear as suggestions.
+    /// Myanmar uses 2 (unspaced personal phrases appear quickly); English keeps 2 for
+    /// everyday allowlist words and 3 otherwise.
+    static func requiredTypedUses(for word: String, language: Language) -> Int {
+        switch language {
+        case .burmese:
+            return 2
+        case .english:
+            return Completions.isEverydayEnglish(word) ? 2 : 3
+        }
+    }
+
     func ranking(for language: Language, previous: String? = nil, at time: Date = Date()) -> Ranking {
         let context = previous.map(Completions.key)
         var scored = [(choice: Choice, contextScore: Double, score: Double)]()
         for choice in choices where choice.language == language.rawValue {
             let weight = choice.score(at: time)
             guard weight >= 0.25 else { continue }
-            let requiredUses = Completions.isEverydayEnglish(choice.word) ? 2 : 3
+            let requiredUses = Self.requiredTypedUses(for: choice.word, language: language)
             guard choice.picked != false || (choice.typedCount ?? 0) >= requiredUses else { continue }
             let association = context.flatMap { choice.predecessors?[$0] } ?? 0
             let local = association * weight / choice.weight
             scored.append((choice, local >= 0.45 ? local : 0, weight))
         }
+        // Context association first, then decayed weight (picks accumulate faster than typed).
         scored.sort {
             ($0.contextScore, $0.score, $0.choice.lastPicked) > ($1.contextScore, $1.score, $1.choice.lastPicked)
         }
@@ -65,7 +78,9 @@ struct LearnedWords: Codable {
         let priorScore = old?.score(at: time) ?? 0
         let increment = typed ? 0.3 : 1.0
         var contexts = old?.predecessors?.mapValues { $0 * priorScore / (old?.weight ?? 1) } ?? [:]
-        if let previous, language == .english {
+        // Predecessor associations apply to both English and Burmese so next-word
+        // context can boost Myanmar suggestions the same way as English.
+        if let previous {
             let predecessor = Completions.key(previous)
             contexts[predecessor, default: 0] += increment
             if contexts.count > 6, let weakest = contexts.min(by: { $0.value < $1.value }) {
@@ -86,8 +101,8 @@ struct LearnedWords: Codable {
     mutating func forget(_ word: String, language: Language) {
         let key = Completions.key(word)
         choices.removeAll { $0.language == language.rawValue && Completions.key($0.word) == key }
-        if language == .english {
-            for index in choices.indices { choices[index].predecessors?.removeValue(forKey: key) }
+        for index in choices.indices where choices[index].language == language.rawValue {
+            choices[index].predecessors?.removeValue(forKey: key)
         }
     }
 }
