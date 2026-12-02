@@ -131,14 +131,19 @@ final class StatusBarController: NSObject {
         Self.selectInputSource(id: modeID)
     }
 
-    /// Enable + select a TIS source by id (modes after a fresh install may be disabled).
+    /// Select a TIS source by id. Enables only when the source is currently disabled.
+    ///
+    /// Calling `TISEnableInputSource` from inside the IM process when the source is
+    /// *already* enabled opens System Settings → Keyboard and the
+    /// “Allow MBoard to enable MBoard?” sheet (⇧Space MM→EN regression after PR #18).
+    /// That dialog also leaves CURRENT on U.S. ABC, so returning to Myanmar needs a
+    /// menubar click. Install scripts still do the one-time Enable; the hot path must not.
     static func selectInputSource(id: String) {
-        // Keep the parent IM enabled whenever we touch a mode — modes can drop out of
-        // the enabled list after layout switches if the parent is not held enabled.
+        // Hold the parent enabled if a mode somehow dropped out — but only when disabled.
         if id.hasSuffix(".Burmese") || id.hasSuffix(".English") {
-            enableInputSource(id: "com.eimg.inputmethod.MBoard")
+            enableInputSourceIfNeeded(id: "com.eimg.inputmethod.MBoard")
         }
-        enableInputSource(id: id)
+        enableInputSourceIfNeeded(id: id)
         let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
         if let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
            let src = list.first {
@@ -146,12 +151,16 @@ final class StatusBarController: NSObject {
         }
     }
 
-    private static func enableInputSource(id: String) {
+    /// `TISEnableInputSource` only when `IsEnabled == false`. Never re-enable.
+    private static func enableInputSourceIfNeeded(id: String) {
         let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
-        if let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
-           let src = list.first {
-            _ = TISEnableInputSource(src)
+        guard let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
+              let src = list.first else { return }
+        if let raw = TISGetInputSourceProperty(src, kTISPropertyInputSourceIsEnabled) {
+            let enabled = Unmanaged<AnyObject>.fromOpaque(raw).takeUnretainedValue() as? Bool ?? false
+            if enabled { return }
         }
+        _ = TISEnableInputSource(src)
     }
 
     private func restartTimer() {
