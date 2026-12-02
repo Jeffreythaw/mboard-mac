@@ -24,6 +24,7 @@
 		BB0000210000000000000021 /* StatusBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000210000000000000021 /* StatusBarController.swift */; };
 		BB0000230000000000000023 /* UpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000230000000000000023 /* UpdateChecker.swift */; };
 		BB0000240000000000000024 /* AIUserLearner.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000240000000000000024 /* AIUserLearner.swift */; };
+		BB0000250000000000000025 /* HostProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000250000000000000025 /* HostProbe.swift */; };
 		BB0000160000000000000016 /* MasterpieceYayChanZin.ttf in Resources */ = {isa = PBXBuildFile; fileRef = AA0000160000000000000016 /* MasterpieceYayChanZin.ttf */; };
 		BB0000170000000000000017 /* MBoardEN.tiff in Resources */ = {isa = PBXBuildFile; fileRef = AA0000170000000000000017 /* MBoardEN.tiff */; };
 		BB0000180000000000000018 /* MBoardMY.tiff in Resources */ = {isa = PBXBuildFile; fileRef = AA0000180000000000000018 /* MBoardMY.tiff */; };
@@ -50,6 +51,7 @@
 		AA0000210000000000000021 /* StatusBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBarController.swift; sourceTree = "<group>"; };
 		AA0000230000000000000023 /* UpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateChecker.swift; sourceTree = "<group>"; };
 		AA0000240000000000000024 /* AIUserLearner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIUserLearner.swift; sourceTree = "<group>"; };
+		AA0000250000000000000025 /* HostProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostProbe.swift; sourceTree = "<group>"; };
 		AA0000160000000000000016 /* MasterpieceYayChanZin.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = MasterpieceYayChanZin.ttf; sourceTree = "<group>"; };
 		AA0000170000000000000017 /* MBoardEN.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = MBoardEN.tiff; sourceTree = "<group>"; };
 		AA0000180000000000000018 /* MBoardMY.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = MBoardMY.tiff; sourceTree = "<group>"; };
@@ -90,6 +92,7 @@
 				AA0000210000000000000021 /* StatusBarController.swift */,
 				AA0000230000000000000023 /* UpdateChecker.swift */,
 				AA0000240000000000000024 /* AIUserLearner.swift */,
+				AA0000250000000000000025 /* HostProbe.swift */,
 				EE0000040000000000000004 /* Core */,
 				EE0000050000000000000005 /* Resources */,
 			);
@@ -216,6 +219,7 @@
 				BB0000210000000000000021 /* StatusBarController.swift in Sources */,
 				BB0000230000000000000023 /* UpdateChecker.swift in Sources */,
 				BB0000240000000000000024 /* AIUserLearner.swift in Sources */,
+				BB0000250000000000000025 /* HostProbe.swift in Sources */,
 				BB0000050000000000000005 /* BurmeseComposition.swift in Sources */,
 				BB0000060000000000000006 /* Completions.swift in Sources */,
 				BB0000070000000000000007 /* KeyboardLayout.swift in Sources */,
