@@ -7,11 +7,14 @@ struct RewriteConfig: Codable, Equatable {
     var maxSourceScalars: Int
     var requestTimeoutSeconds: Double
     var maxTokens: Int
-    /// Bundle IDs whose drafts may be sent to the AI provider.
+    /// Optional restrict list. **Empty = all apps** (ship default). Non-empty limits Rewrite
+    /// to those bundle IDs only (power-user / future UI). Safety defaults stay elsewhere:
+    /// digit/time masking, `@`/URL/path blocks, 500-scalar cap, browser confirm-every-session,
+    /// first-use confirm for other apps, Tier A vs Tier B replace paths.
     var allowedBundleIDs: [String]
     /// Browser hosts require confirm-every-session in MVP-0.
     var browserBundleIDs: [String]
-    /// Hosts where selection/substring replace is Tier A.
+    /// Hosts where selection/substring replace is preferred Tier A (others still try A then B).
     var tierABundleIDs: [String]
     /// Optional Burmese register hint (MVP-1 polish; stored here for forward compat).
     var burmeseRegister: String?
@@ -22,17 +25,7 @@ struct RewriteConfig: Codable, Equatable {
         maxSourceScalars: 500,
         requestTimeoutSeconds: 8,
         maxTokens: 400,
-        allowedBundleIDs: [
-            "net.whatsapp.WhatsApp",
-            "com.apple.MobileSMS",
-            "com.apple.Notes",
-            "ru.keepcoder.Telegram",
-            "com.google.Chrome",
-            "com.apple.Safari",
-            "company.thebrowser.Browser",
-            "com.brave.Browser",
-            "com.microsoft.edgemac",
-        ],
+        allowedBundleIDs: [],
         browserBundleIDs: [
             "com.google.Chrome",
             "com.apple.Safari",
@@ -49,8 +42,11 @@ struct RewriteConfig: Codable, Equatable {
         burmeseRegister: nil
     )
 
+    /// Empty allowlist ⇒ every app. Non-empty ⇒ only listed bundle IDs.
     func isAllowed(bundleID: String) -> Bool {
-        allowedBundleIDs.contains(bundleID)
+        guard !bundleID.isEmpty else { return false }
+        if allowedBundleIDs.isEmpty { return true }
+        return allowedBundleIDs.contains(bundleID)
     }
 
     func isBrowser(bundleID: String) -> Bool {
@@ -138,9 +134,7 @@ enum RewriteConfigLoader {
         if cfg.maxSourceScalars <= 0 { cfg.maxSourceScalars = RewriteConfig.shippedDefault.maxSourceScalars }
         if cfg.requestTimeoutSeconds <= 0 { cfg.requestTimeoutSeconds = RewriteConfig.shippedDefault.requestTimeoutSeconds }
         if cfg.maxTokens <= 0 { cfg.maxTokens = RewriteConfig.shippedDefault.maxTokens }
-        if cfg.allowedBundleIDs.isEmpty {
-            cfg.allowedBundleIDs = RewriteConfig.shippedDefault.allowedBundleIDs
-        }
+        // Empty allowlist means allow-all — do not refill from a legacy WhatsApp-only list.
         return cfg
     }
 

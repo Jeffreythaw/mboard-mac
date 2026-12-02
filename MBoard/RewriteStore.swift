@@ -27,7 +27,22 @@ final class RewriteStore {
             return
         }
         config = decoded
+        // One-shot migration: legacy WhatsApp/Notes allowlist → allow-all (empty list).
+        if migrateLegacyAllowlistIfNeeded() {
+            save(config)
+        }
         AIUserLearner.ensurePrivateFilePermissions(at: configURL)
+    }
+
+    /// Pre-KEY-27 configs shipped a fixed host allowlist. Clear it so Rewrite works in all apps.
+    @discardableResult
+    private func migrateLegacyAllowlistIfNeeded() -> Bool {
+        let key = "rewriteAllowAllAppsMigrated"
+        if UserDefaults.standard.bool(forKey: key) { return false }
+        UserDefaults.standard.set(true, forKey: key)
+        guard !config.allowedBundleIDs.isEmpty else { return false }
+        config.allowedBundleIDs = []
+        return true
     }
 
     func save(_ cfg: RewriteConfig) {
@@ -74,7 +89,7 @@ final class RewriteStore {
         if config.isBrowser(bundleID: bundleID) {
             return !sessionConfirmed.contains(bundleID)
         }
-        // Non-browser allowlisted: first-use confirm once per session (cheap MVP-0).
+        // Non-browser apps: first-use confirm once per session (safety default).
         return !sessionConfirmed.contains(bundleID)
     }
 

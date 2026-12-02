@@ -31,25 +31,31 @@ import Foundation
             )
         }
 
-        // --- Config decode / allowlist ---
+        // --- Config decode / allow-all policy ---
         do {
             let cfg = RewriteConfig.shippedDefault
-            check("allow WhatsApp Desktop", cfg.isAllowed(bundleID: "net.whatsapp.WhatsApp"))
-            check("allow iMessage", cfg.isAllowed(bundleID: "com.apple.MobileSMS"))
-            check("allow Notes", cfg.isAllowed(bundleID: "com.apple.Notes"))
-            check("deny Mail", !cfg.isAllowed(bundleID: "com.apple.mail"))
+            check("allow-all empty list: WhatsApp", cfg.isAllowed(bundleID: "net.whatsapp.WhatsApp"))
+            check("allow-all empty list: Mail", cfg.isAllowed(bundleID: "com.apple.mail"))
+            check("allow-all empty list: TextEdit", cfg.isAllowed(bundleID: "com.apple.TextEdit"))
+            check("deny empty bundle id", !cfg.isAllowed(bundleID: ""))
             check("Chrome is browser", cfg.isBrowser(bundleID: "com.google.Chrome"))
             check("WhatsApp is Tier A", cfg.isTierA(bundleID: "net.whatsapp.WhatsApp"))
             check("Chrome not Tier A", !cfg.isTierA(bundleID: "com.google.Chrome"))
             check("max scalars 500", cfg.maxSourceScalars == 500)
+            check("shipped allowlist empty (= all apps)", cfg.allowedBundleIDs.isEmpty)
+
+            var restricted = cfg
+            restricted.allowedBundleIDs = ["net.whatsapp.WhatsApp"]
+            check("restrict list allows WhatsApp", restricted.isAllowed(bundleID: "net.whatsapp.WhatsApp"))
+            check("restrict list denies Mail", !restricted.isAllowed(bundleID: "com.apple.mail"))
 
             guard let data = RewriteConfigLoader.encode(cfg),
                   let round = RewriteConfigLoader.decode(data) else {
                 check("config round-trip encode/decode", false)
                 return
             }
-            check("config round-trip allowlist size",
-                  round.allowedBundleIDs.count == cfg.allowedBundleIDs.count)
+            check("config round-trip keeps empty allowlist",
+                  round.allowedBundleIDs.isEmpty)
         }
 
         // --- Shipped JSON resource (repo path; cwd = repo root via run_tests.sh) ---
@@ -65,9 +71,9 @@ import Foundation
             if let url,
                let data = try? Data(contentsOf: url),
                let cfg = RewriteConfigLoader.decode(data) {
-                check("shipped json has WhatsApp", cfg.isAllowed(bundleID: "net.whatsapp.WhatsApp"))
+                check("shipped json allow-all Mail", cfg.isAllowed(bundleID: "com.apple.mail"))
                 check("shipped json has Safari browser", cfg.isBrowser(bundleID: "com.apple.Safari"))
-                check("shipped json no empty allowlist", !cfg.allowedBundleIDs.isEmpty)
+                check("shipped json empty allowlist (= all apps)", cfg.allowedBundleIDs.isEmpty)
             } else {
                 check("shipped rewrite-config.json readable", false, candidates.map(\.path).joined(separator: " | "))
             }
