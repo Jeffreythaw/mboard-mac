@@ -19,6 +19,8 @@ final class AIUserLearner {
     private static let enabledPrefKey = "aiPersonalLearningEnabled"
     /// Distill at most once every 24 hours automatically, after enough new words are recorded.
     static let minDistillInterval: TimeInterval = 86_400
+    /// After a failed auto distill, wait at least this long before retrying (also resets the commit counter).
+    static let failedDistillBackoff: TimeInterval = 3_600
     static let minCommitsBeforeDistill = 20
     static let maxPhrasesPerLanguage = 80
     static let maxNextWordKeysPerLanguage = 60
@@ -30,11 +32,14 @@ final class AIUserLearner {
     var onStateChanged: (() -> Void)?
 
     private var activeTask: Task<Void, Never>?
+    /// When true, persistence writes are skipped (headless unit tests).
+    private var suppressDiskWrites = false
 
+    /// Opt-in: unset preference defaults to OFF so frequent words are never uploaded until enabled.
     var isEnabled: Bool {
         get {
             if UserDefaults.standard.object(forKey: Self.enabledPrefKey) == nil {
-                return true
+                return false
             }
             return UserDefaults.standard.bool(forKey: Self.enabledPrefKey)
         }
@@ -66,7 +71,7 @@ final class AIUserLearner {
 
     // MARK: - Privacy Guard
 
-    /// Strictly rejects digits (ASCII & Myanmar), emails, URLs, paths, and overly long strings
+    /// Strictly rejects digits (ASCII & Myanmar), emails, URLs, paths, quotes, and overly long strings
     /// before any personal vocabulary is sent to an AI endpoint.
     static func isSafeForAI(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -77,11 +82,41 @@ final class AIUserLearner {
             if (0x0030...0x0039).contains(scalar.value) || (0x1040...0x1049).contains(scalar.value) {
                 return false
             }
-            if "@:/\\._#?=&%$".unicodeScalars.contains(scalar) {
+            // Block path/URL/email markers plus quote/backtick characters that break prompts
+            if "@:/\\._#?=&%$\"'`".unicodeScalars.contains(scalar) {
+                return false
+            }
+            if scalar.value == 0x0A || scalar.value == 0x0D {
                 return false
             }
         }
         return true
+    }
+
+    /// Strip / reject style-hint text that looks like prompt injection before it enters live ✦ prompts.
+    static func sanitizeStyleHint(_ text: String) -> String {
+        var s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return "" }
+        s = s.replacingOccurrences(of: #"[\r\n\t]+"#, with: " ", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"[\"'`]+"#, with: "", options: .regularExpression)
+        let lower = s.lowercased()
+        let bannedSubstrings = [
+            "ignore previous", "ignore all", "disregard", "system:", "assistant:",
+            "you are now", "new instructions", "<|", "```", "jailbreak",
+        ]
+        for banned in bannedSubstrings where lower.contains(banned) {
+            return ""
+        }
+        // Keep letters (incl. Myanmar), spaces, and mild punctuation used in short tone labels.
+        let filtered = String(s.unicodeScalars.filter { scalar in
+            CharacterSet.letters.contains(scalar)
+                || CharacterSet.whitespaces.contains(scalar)
+                || "-/,.&()".unicodeScalars.contains(scalar)
+        })
+        let cleaned = filtered.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleaned.unicodeScalars.count >= 2 else { return "" }
+        return String(cleaned.prefix(80))
     }
 
     // MARK: - Live AI Style Context
@@ -90,7 +125,8 @@ final class AIUserLearner {
     func styleContext(for language: Language, topLearned: [String]) -> String? {
         guard isEnabled else { return nil }
         let safeWords = topLearned.filter(Self.isSafeForAI).prefix(15)
-        let hint = (language == .burmese) ? profile.styleHintBurmese : profile.styleHintEnglish
+        let rawHint = (language == .burmese) ? profile.styleHintBurmese : profile.styleHintEnglish
+        let hint = Self.sanitizeStyleHint(rawHint)
         var parts: [String] = []
         if !hint.isEmpty {
             parts.append("User writing style: \(hint).")
@@ -148,7 +184,8 @@ final class AIUserLearner {
         var out: [Completion] = []
         var seen = Set<String>()
         for word in nexts where out.count < limit {
-            guard !word.isEmpty, seen.insert(Completions.key(word)).inserted else { continue }
+            guard !word.isEmpty, Self.isSafeForAI(word),
+                  seen.insert(Completions.key(word)).inserted else { continue }
             var c = Completion(title: word, suffix: word)
             c.isAI = true
             out.append(c)
@@ -161,6 +198,11 @@ final class AIUserLearner {
     func noteCommittedWord(learnedBurmese: [String], learnedEnglish: [String], bigrams: [String: [String: Int]]) {
         guard isEnabled, AISuggester.shared.isReady else { return }
         profile.commitsSinceLastDistill += 1
+        // Persist commit counter lightly so a crash mid-session does not lose the threshold progress.
+        // Disk writes remain private-mode (0600) via saveProfile.
+        if profile.commitsSinceLastDistill % 5 == 0 {
+            saveProfile()
+        }
         guard profile.commitsSinceLastDistill >= Self.minCommitsBeforeDistill else { return }
 
         if let last = profile.lastDistilledAt,
@@ -239,6 +281,7 @@ final class AIUserLearner {
                 maxTokens: 600,
                 timeout: 12.0
             ), !Task.isCancelled else {
+                self.recordDistillFailure()
                 if userInitiated {
                     self.showAlert(
                         title: "AI Learning Failed",
@@ -249,6 +292,7 @@ final class AIUserLearner {
             }
 
             guard let parsed = Self.parseDistilledResponse(raw) else {
+                self.recordDistillFailure()
                 if userInitiated {
                     self.showAlert(
                         title: "AI Learning Failed",
@@ -277,7 +321,9 @@ final class AIUserLearner {
         activeTask = nil
         isDistilling = false
         profile = AIUserProfile()
-        try? FileManager.default.removeItem(at: profileURL)
+        if !suppressDiskWrites {
+            try? FileManager.default.removeItem(at: profileURL)
+        }
         onStateChanged?()
     }
 
@@ -330,11 +376,17 @@ final class AIUserLearner {
     }
 
     private func mergeDistilled(_ payload: DistilledPayload) {
-        if let hint = payload.styleHintBurmese?.trimmingCharacters(in: .whitespacesAndNewlines), !hint.isEmpty {
-            profile.styleHintBurmese = String(hint.prefix(80))
+        if let hint = payload.styleHintBurmese {
+            let cleaned = Self.sanitizeStyleHint(hint)
+            if !cleaned.isEmpty {
+                profile.styleHintBurmese = cleaned
+            }
         }
-        if let hint = payload.styleHintEnglish?.trimmingCharacters(in: .whitespacesAndNewlines), !hint.isEmpty {
-            profile.styleHintEnglish = String(hint.prefix(80))
+        if let hint = payload.styleHintEnglish {
+            let cleaned = Self.sanitizeStyleHint(hint)
+            if !cleaned.isEmpty {
+                profile.styleHintEnglish = cleaned
+            }
         }
 
         if let mm = payload.burmesePhrases {
@@ -368,6 +420,16 @@ final class AIUserLearner {
         profile.commitsSinceLastDistill = 0
     }
 
+    /// On API/parse failure, advance attempt time and reset the commit counter so we do not
+    /// re-hit the provider on every subsequent commit after the threshold.
+    private func recordDistillFailure() {
+        profile.lastDistilledAt = Date().addingTimeInterval(
+            -(Self.minDistillInterval - Self.failedDistillBackoff)
+        )
+        profile.commitsSinceLastDistill = 0
+        saveProfile()
+    }
+
     private static func mergeUnique(existing: [String], incoming: [String], limit: Int) -> [String] {
         var out: [String] = []
         var seen = Set<String>()
@@ -380,7 +442,7 @@ final class AIUserLearner {
         return out
     }
 
-    private static func mergeNextMap(
+    static func mergeNextMap(
         existing: [String: [String]],
         incoming: [String: [String]]
     ) -> [String: [String]] {
@@ -390,7 +452,7 @@ final class AIUserLearner {
             guard isSafeForAI(rawKey), !k.isEmpty else { continue }
             let cleanVals = rawValues
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty && $0.count <= 36 }
+                .filter { isSafeForAI($0) }
             guard !cleanVals.isEmpty else { continue }
             let combined = mergeUnique(
                 existing: merged[k] ?? [],
@@ -400,8 +462,18 @@ final class AIUserLearner {
             merged[k] = combined
         }
         if merged.count > maxNextWordKeysPerLanguage {
-            let keepKeys = Array(merged.keys.prefix(maxNextWordKeysPerLanguage))
-            merged = merged.filter { keepKeys.contains($0.key) }
+            // Prefer newer incoming keys, then existing insertion order as a stable fallback.
+            let incomingKeys = incoming.keys
+                .map { Completions.key($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                .filter { !$0.isEmpty && merged[$0] != nil }
+            var keep: [String] = []
+            var seen = Set<String>()
+            for k in incomingKeys + Array(merged.keys) where keep.count < maxNextWordKeysPerLanguage {
+                if seen.insert(k).inserted {
+                    keep.append(k)
+                }
+            }
+            merged = merged.filter { keep.contains($0.key) }
         }
         return merged
     }
@@ -413,19 +485,54 @@ final class AIUserLearner {
               let decoded = try? JSONDecoder().decode(AIUserProfile.self, from: data) else {
             return
         }
-        profile = decoded
+        // Re-sanitize on load so older profiles cannot inject into live prompts.
+        var cleaned = decoded
+        cleaned.styleHintBurmese = Self.sanitizeStyleHint(decoded.styleHintBurmese)
+        cleaned.styleHintEnglish = Self.sanitizeStyleHint(decoded.styleHintEnglish)
+        cleaned.burmesePhrases = decoded.burmesePhrases.filter(Self.isSafeForAI)
+        cleaned.englishPhrases = decoded.englishPhrases.filter(Self.isSafeForAI)
+        cleaned.burmeseNextWords = Self.mergeNextMap(existing: [:], incoming: decoded.burmeseNextWords)
+        cleaned.englishNextWords = Self.mergeNextMap(existing: [:], incoming: decoded.englishNextWords)
+        profile = cleaned
+        Self.ensurePrivateFilePermissions(at: profileURL)
     }
 
     private func saveProfile() {
+        guard !suppressDiskWrites else { return }
         let snapshot = profile
         let url = profileURL
         Task.detached(priority: .utility) {
-            let enc = JSONEncoder()
-            enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-            if let data = try? enc.encode(snapshot) {
-                try? data.write(to: url, options: .atomic)
-            }
+            Self.writePrivateJSON(snapshot, to: url)
         }
+    }
+
+    /// Write Codable JSON with mode 0600 (owner read/write only).
+    nonisolated static func writePrivateJSON<T: Encodable>(_ value: T, to url: URL) {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? enc.encode(value) else { return }
+        do {
+            try data.write(to: url, options: .atomic)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: NSNumber(value: 0o600)],
+                ofItemAtPath: url.path
+            )
+        } catch {
+            // Best-effort: still try a direct write + chmod if atomic path fails.
+            try? data.write(to: url)
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: NSNumber(value: 0o600)],
+                ofItemAtPath: url.path
+            )
+        }
+    }
+
+    nonisolated static func ensurePrivateFilePermissions(at url: URL) {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try? FileManager.default.setAttributes(
+            [.posixPermissions: NSNumber(value: 0o600)],
+            ofItemAtPath: url.path
+        )
     }
 
     private func showAlert(title: String, message: String) {
@@ -436,5 +543,40 @@ final class AIUserLearner {
         alert.addButton(withTitle: "OK")
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
+    }
+
+    // MARK: - Headless test seams
+
+    /// Swap in-memory profile without touching disk (unit tests).
+    func replaceProfileForTesting(_ newProfile: AIUserProfile) {
+        suppressDiskWrites = true
+        profile = newProfile
+    }
+
+    /// Force-enable / disable without relying on prior UserDefaults state (unit tests).
+    func setEnabledForTesting(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: Self.enabledPrefKey)
+        if !enabled {
+            activeTask?.cancel()
+            activeTask = nil
+            isDistilling = false
+        }
+    }
+
+    /// Simulate a failed distill for backoff assertions (unit tests).
+    func recordDistillFailureForTesting() {
+        suppressDiskWrites = true
+        recordDistillFailure()
+    }
+
+    /// Expose whether auto-distill would fire given current counters (unit tests).
+    func wouldAutoDistillNowForTesting() -> Bool {
+        guard isEnabled else { return false }
+        guard profile.commitsSinceLastDistill >= Self.minCommitsBeforeDistill else { return false }
+        if let last = profile.lastDistilledAt,
+           Date().timeIntervalSince(last) < Self.minDistillInterval {
+            return false
+        }
+        return true
     }
 }

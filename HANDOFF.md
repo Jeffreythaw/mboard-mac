@@ -7,7 +7,8 @@ Ko Jeffrey wants a macOS Burmese input method (InputMethodKit) to replace KeyMag
 - Project: ~/100x-lab/mboard-mac (MBoard.xcodeproj, install.sh builds Release and installs to ~/Library/Input Methods/MBoard.app and enables sources)
 - Upstream clone (read-only reference): ~/100x-lab/mboard (https://github.com/eimg/mboard.git). Core/*.swift is copied into mboard-mac/MBoard/Core and modified there.
 - Old throwaway prototype: ~/100x-lab/mockup-mboard-candidates (leave alone)
-- User data: ~/Library/Application Support/MBoard/ (ai-config.json, learned-words.json, learned-bigrams.json)
+- User data: ~/Library/Application Support/MBoard/ (ai-config.json [0600], learned-words.json, learned-bigrams.json, ai-learned-phrases.json [0600])
+- AI Personal Learning is **opt-in (default OFF)**. When enabled, privacy-filtered frequent words may be sent to the configured cloud AI for offline phrase distillation.
 
 ## Done and verified
 - Build succeeds (v0.2.0), app installed, process runs, learned-words.json exists (the user has typed with it).

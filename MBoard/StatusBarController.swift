@@ -180,7 +180,12 @@ final class StatusBarController: NSObject {
         aiItem.state = AISuggester.shared.isReady ? .on : .off
         m.addItem(aiItem)
 
-        let aiLearnItem = NSMenuItem(title: "AI Personal Learning", action: #selector(handleToggleAILearning), keyEquivalent: "")
+        // Opt-in: when enabled, frequent words may be sent to the configured AI provider for style distillation.
+        let aiLearnItem = NSMenuItem(
+            title: "AI Personal Learning (opt-in)",
+            action: #selector(handleToggleAILearning),
+            keyEquivalent: ""
+        )
         aiLearnItem.target = self
         aiLearnItem.state = AIUserLearner.shared.isEnabled ? .on : .off
         m.addItem(aiLearnItem)

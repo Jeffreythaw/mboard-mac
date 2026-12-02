@@ -27,7 +27,10 @@ final class AISuggester {
     }
 
     private func ensureDefaultConfigFile() {
-        guard !FileManager.default.fileExists(atPath: configURL.path) else { return }
+        guard !FileManager.default.fileExists(atPath: configURL.path) else {
+            AIUserLearner.ensurePrivateFilePermissions(at: configURL)
+            return
+        }
         let template = AIConfig(
             enabled: false,
             provider: "gemini",
@@ -35,11 +38,7 @@ final class AISuggester {
             apiKey: "",
             baseURL: "https://api.openai.com/v1/chat/completions"
         )
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? enc.encode(template) {
-            try? data.write(to: configURL, options: .atomic)
-        }
+        AIUserLearner.writePrivateJSON(template, to: configURL)
     }
 
     func loadConfig() -> AIConfig {
@@ -48,6 +47,8 @@ final class AISuggester {
               var cfg = try? JSONDecoder().decode(AIConfig.self, from: data) else {
             return AIConfig(enabled: false, provider: "gemini", model: "gemini-2.5-flash-lite", apiKey: "", baseURL: "")
         }
+        // Keep local key file owner-only even if an older install wrote 0644.
+        AIUserLearner.ensurePrivateFilePermissions(at: configURL)
         let key = cfg.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if !cfg.enabled && !key.isEmpty && !UserDefaults.standard.bool(forKey: "aiExplicitlyDisabled") {
             cfg.enabled = true
@@ -57,11 +58,7 @@ final class AISuggester {
     }
 
     func saveConfig(_ cfg: AIConfig) {
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? enc.encode(cfg) {
-            try? data.write(to: configURL, options: .atomic)
-        }
+        AIUserLearner.writePrivateJSON(cfg, to: configURL)
     }
 
     var isReady: Bool {

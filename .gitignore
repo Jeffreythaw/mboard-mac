@@ -5,3 +5,8 @@ xcuserdata/
 DerivedData/
 *.swp
 *~
+# Never commit local AI credentials or distilled personal profiles
+ai-config.json
+**/ai-config.json
+ai-learned-phrases.json
+**/ai-learned-phrases.json
