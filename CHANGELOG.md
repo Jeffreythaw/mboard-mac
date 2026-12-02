@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Restore Myanmar mode switch** — PR #17’s `activateServer` → `TISSelectInputSource(activeLanguage)` fought the system-selected mode: once StatusBar held EN, choosing Burmese snapped CURRENT back to English (parent IM is non-selectable). Activate now syncs language *from* TIS; intentional ⇧Space / menu still TISSelects the mode for M↔E icons.
 - **Colourful animated keyboard icon** — menu bar keyboard now animates in colour: MM uses the Myanmar-flag stripes (yellow / green / red), EN uses blue / cyan / violet. Pressed keys glow, the previous key leaves a fading trail spark, 8-phase cycle. Light/dark menu bar aware. Inactive state, **Colorful Keyboard Icon** menu toggle off, and *Differentiate Without Colour* fall back to the classic monochrome template; *Reduce Motion* stops the animation.
 - **System Input menu M ↔ E fix** — ⇧Space / Activate now `TISSelectInputSource` the `.Burmese` / `.English` *mode* (not the parent IM). `selectMode` alone left CURRENT on the parent, so TextInputMenuAgent stayed stuck on the M fallback icon.
 

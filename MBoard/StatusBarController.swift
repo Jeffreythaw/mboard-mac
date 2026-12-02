@@ -122,8 +122,8 @@ final class StatusBarController: NSObject {
     }
 
     /// Select the *mode* for the current language — not the parent IM.
-    /// Selecting the parent (`com.eimg.inputmethod.MBoard`) leaves no mode active, so
-    /// TextInputMenuAgent keeps showing the parent fallback icon (always M).
+    /// Parent `com.eimg.inputmethod.MBoard` is mode-enabled and `selectable=false`
+    /// (`TISSelect` → -50). Only `.Burmese` / `.English` can become CURRENT.
     func selectMBoardInputSource() {
         let modeID = currentLanguage == .english
             ? "com.eimg.inputmethod.MBoard.English"
@@ -131,14 +131,26 @@ final class StatusBarController: NSObject {
         Self.selectInputSource(id: modeID)
     }
 
-    /// Flip the system Input menu icon by selecting the TIS mode source.
+    /// Enable + select a TIS source by id (modes after a fresh install may be disabled).
     static func selectInputSource(id: String) {
+        // Keep the parent IM enabled whenever we touch a mode — modes can drop out of
+        // the enabled list after layout switches if the parent is not held enabled.
+        if id.hasSuffix(".Burmese") || id.hasSuffix(".English") {
+            enableInputSource(id: "com.eimg.inputmethod.MBoard")
+        }
+        enableInputSource(id: id)
         let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
-        // Include disabled sources so we can enable+select after a fresh install.
+        if let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
+           let src = list.first {
+            _ = TISSelectInputSource(src)
+        }
+    }
+
+    private static func enableInputSource(id: String) {
+        let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
         if let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
            let src = list.first {
             _ = TISEnableInputSource(src)
-            _ = TISSelectInputSource(src)
         }
     }
 

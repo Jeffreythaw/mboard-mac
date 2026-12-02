@@ -51,10 +51,16 @@ final class MBoardInputController: IMKInputController {
         bindCandidateClick()
         bindStatusBar()
         StatusBarController.shared.setActiveInputSource(true)
-        StatusBarController.shared.setLanguage(activeLanguage)
-        // Align system Input menu icon with the in-app language on activation.
-        if let inputClient {
-            selectSystemInputMode(for: activeLanguage, client: inputClient)
+        // Sync in-app MM/EN *from* the system-selected mode. Never TISSelect here:
+        // PR #17's activate→TISSelect(activeLanguage) fought the user's choice and
+        // made Myanmar unreachable once StatusBar still held .english (parent IM is
+        // non-selectable; only .Burmese / .English modes can become CURRENT).
+        if let mode = currentSelectedModeID(), let lang = language(forModeID: mode) {
+            StatusBarController.shared.setLanguage(lang)
+        } else {
+            StatusBarController.shared.setLanguage(activeLanguage)
+            // IMK-only adopt when TIS did not hand us a mode (no TIS yank).
+            inputClient?.selectMode(modeID(for: activeLanguage))
         }
     }
 
@@ -620,17 +626,29 @@ final class MBoardInputController: IMKInputController {
         return nil
     }
 
-    /// Flip the system Input menu icon M ↔ E.
+    /// Flip the system Input menu icon M ↔ E on *intentional* language switch
+    /// (⇧Space / status-menu). Do not call from `activateServer`.
     ///
-    /// `IMKTextInput.selectMode` alone does **not** reliably select the TIS mode on
-    /// modern macOS — CURRENT stays on the parent IM (`…MBoard`) whose fallback icon
-    /// is always M (`MBoardMenu.tiff`). Selecting the mode via `TISSelectInputSource`
-    /// is what TextInputMenuAgent observes. Still call `selectMode` so IMK delivers
-    /// `setValue(forTag:)` for in-app sync.
+    /// Parent `…MBoard` is `TISTypeKeyboardInputMethodModeEnabled` and
+    /// `selectable=false` (`TISSelect` → -50). Only `.Burmese` / `.English` modes
+    /// can become CURRENT. `selectMode` alone is not enough for TextInputMenuAgent;
+    /// `TISSelectInputSource` on the mode is. Skip TIS when already on that mode so
+    /// we do not re-enter activate and fight ourselves.
     private func selectSystemInputMode(for language: Language, client: IMKTextInput & NSObjectProtocol) {
         let id = modeID(for: language)
-        StatusBarController.selectInputSource(id: id)
+        if currentSelectedModeID() != id {
+            StatusBarController.selectInputSource(id: id)
+        }
         client.selectMode(id)
+    }
+
+    /// TIS CURRENT keyboard source id (mode or layout), if any.
+    private func currentSelectedModeID() -> String? {
+        guard let cur = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+              let raw = TISGetInputSourceProperty(cur, kTISPropertyInputSourceID) else {
+            return nil
+        }
+        return Unmanaged<AnyObject>.fromOpaque(raw).takeUnretainedValue() as? String
     }
 
     private func applySystemInputMode(_ mode: String, client: (IMKTextInput & NSObjectProtocol)?) {
