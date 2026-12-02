@@ -71,6 +71,66 @@ final class AISuggester {
         activeTask = nil
     }
 
+    /// One-shot rewrite: Friendly / Professional / Brief in a single API round-trip.
+    /// Calls `onResult` with parsed variants, or `nil` on cancel / network / parse failure.
+    func requestRewrite(
+        maskedDraft: String,
+        targetHint: String,
+        styleContext: String?,
+        maxTokens: Int = 400,
+        timeout: TimeInterval = 8,
+        onResult: @escaping (RewriteAxisVariants?) -> Void
+    ) {
+        cancelPending()
+        let cfg = loadConfig()
+        let key = cfg.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cfg.enabled, !key.isEmpty else {
+            onResult(nil)
+            return
+        }
+
+        activeTask = Task { @MainActor in
+            let prompt = Self.rewritePrompt(
+                maskedDraft: maskedDraft,
+                targetHint: targetHint,
+                styleContext: styleContext
+            )
+            let raw = await Self.requestRawText(
+                cfg: cfg,
+                apiKey: key,
+                prompt: prompt,
+                maxTokens: maxTokens,
+                timeout: timeout
+            )
+            guard !Task.isCancelled else { return }
+            guard let raw, let parsed = RewriteResponseParser.parse(raw) else {
+                onResult(nil)
+                return
+            }
+            onResult(parsed)
+        }
+    }
+
+    private static func rewritePrompt(
+        maskedDraft: String,
+        targetHint: String,
+        styleContext: String?
+    ) -> String {
+        let stylePart = styleContext.map { "\($0)\n" } ?? ""
+        return """
+        \(stylePart)Rewrite the user's chat draft for WhatsApp-style messaging.
+        Target language HINT: \(targetHint) (heuristic only — not authoritative).
+        Source may be Myanmar script, English, or Romanized Burmese; detect and set source_lang.
+        Return ONLY JSON:
+        {"friendly":"...","professional":"...","brief":"...","source_lang":"my"|"en"|"mixed"}
+        Preserve placeholders like {N1}/{T1} exactly; include every source placeholder at least as often as in the draft; do not invent new placeholders.
+        Masked {N#} values may be counts (people/items) — keep grammatical number after the placeholder.
+        Keep meaning; no quotes/markdown; each value one message ready to send; variants must differ in tone/length.
+        Respect Burmese register: Friendly ≈ casual spoken; Professional ≈ polite written chat; Brief ≈ minimal particles.
+        Draft: \"\"\"\(maskedDraft)\"\"\"
+        """
+    }
+
     /// Non-blocking debounced AI completion lookup; calls `onResult` on MainActor if still current.
     func requestCompletions(
         prefix: String,

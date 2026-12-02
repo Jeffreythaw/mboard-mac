@@ -42,6 +42,8 @@ final class MBoardInputController: IMKInputController {
         let inputClient = sender as? (IMKTextInput & NSObjectProtocol)
         inputClient?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.US")
         lastClient = inputClient
+        // Focus change invalidates any in-flight rewrite / pending undo slot (MVP-0 cancels).
+        RewriteController.shared.cancel()
         refreshLearnedWords()
         bindCandidateClick()
         bindStatusBar()
@@ -51,6 +53,7 @@ final class MBoardInputController: IMKInputController {
 
     override func deactivateServer(_ sender: Any!) {
         AISuggester.shared.cancelPending()
+        RewriteController.shared.cancel()
         if let client = (sender as? (IMKTextInput & NSObjectProtocol)) ?? lastClient {
             commitPending(to: client)
         }
@@ -83,9 +86,16 @@ final class MBoardInputController: IMKInputController {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let keyCode = Int(event.keyCode)
 
+        // AI Rewrite hotkey (default ⌃⌥R) — intercept before generic modifier pass-through.
+        if matchesRewriteHotkey(flags: flags, keyCode: keyCode, event: event) {
+            invokeAIRewrite(client: client)
+            return true
+        }
+
         // Shift + Space quick language switch between English and မြန်မာ
         if keyCode == kVK_Space && flags.contains(.shift) && !flags.contains(.command) && !flags.contains(.control) && !flags.contains(.option) {
             AISuggester.shared.cancelPending()
+            RewriteController.shared.cancel()
             commitPending(to: client)
             resetBuffers(keepPreviousWord: false)
             CandidatesPanel.shared.hide()
@@ -110,15 +120,18 @@ final class MBoardInputController: IMKInputController {
 
         if flags.contains(.command) || flags.contains(.control) || flags.contains(.option) {
             AISuggester.shared.cancelPending()
+            // Don't cancel Tier B clipboard wait on unrelated modifiers while awaiting Copy.
+            if !RewriteController.shared.isActive {
+                CandidatesPanel.shared.hide()
+            }
             commitPending(to: client)
             resetBuffers(keepPreviousWord: false)
-            CandidatesPanel.shared.hide()
             return false
         }
 
         StatusBarController.shared.pulseTyping()
 
-        // Shared candidate popup navigation (↑ / ↓ / Tab / Enter / Esc)
+        // Shared candidate popup navigation (↑ / ↓ / Tab / Enter / Esc) + rewrite modal digits
         if CandidatesPanel.shared.isShowing {
             switch keyCode {
             case kVK_DownArrow:
@@ -138,13 +151,33 @@ final class MBoardInputController: IMKInputController {
                     return true
                 }
             case kVK_Escape:
-                // Bump EN generation so a pending ranking Task cannot reopen the panel.
                 invalidatePendingEnglishCandidates()
+                if RewriteController.shared.isActive {
+                    RewriteController.shared.cancel()
+                }
                 CandidatesPanel.shared.hide()
                 return true
+            case kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3:
+                if CandidatesPanel.shared.isShowingRewriteSession {
+                    let digit = (keyCode == kVK_ANSI_1) ? 1 : (keyCode == kVK_ANSI_2 ? 2 : 3)
+                    if let chosen = CandidatesPanel.shared.acceptRewriteDigit(digit) {
+                        applyCompletion(chosen, to: client)
+                        return true
+                    }
+                    return true
+                }
             default:
+                // Typing away dismisses an open rewrite session (draft unchanged until accept).
+                if RewriteController.shared.isActive {
+                    RewriteController.shared.cancel()
+                    CandidatesPanel.shared.hide()
+                }
                 break
             }
+        } else if RewriteController.shared.isActive {
+            // Panel already hidden but session still active (e.g. clipboard poll) — Esc handled above;
+            // other printable input cancels.
+            RewriteController.shared.cancel()
         }
 
         if activeLanguage == .english {
@@ -498,6 +531,15 @@ final class MBoardInputController: IMKInputController {
         toggleAIItem.state = AISuggester.shared.isReady ? .on : .off
         m.addItem(toggleAIItem)
 
+        let hotkeyGlyph = RewriteStore.shared.rewriteBinding().menuGlyph
+        let rewriteItem = NSMenuItem(
+            title: "AI Rewrite… (\(hotkeyGlyph))",
+            action: #selector(invokeAIRewriteMenu(_:)),
+            keyEquivalent: ""
+        )
+        rewriteItem.target = self
+        m.addItem(rewriteItem)
+
         let setupAIItem = NSMenuItem(
             title: "Configure AI Key…",
             action: #selector(openAIConfig(_:)),
@@ -558,6 +600,68 @@ final class MBoardInputController: IMKInputController {
         sb.onOpenAIConfig = { [weak self] in self?.openAIConfig(nil) }
         sb.onClearLearned = { [weak self] in self?.clearLearnedWords(nil) }
         sb.onRefreshAIProfile = { [weak self] in self?.refreshAIProfileNow() }
+        sb.onRewrite = { [weak self] in
+            guard let self else { return }
+            if let client = self.lastClient {
+                self.invokeAIRewrite(client: client)
+            } else if !AISuggester.shared.isReady {
+                self.openAIConfig(nil)
+            }
+        }
+    }
+
+    @objc private func invokeAIRewriteMenu(_ sender: Any?) {
+        if let client = lastClient {
+            invokeAIRewrite(client: client)
+        } else if !AISuggester.shared.isReady {
+            openAIConfig(nil)
+        }
+    }
+
+    private func matchesRewriteHotkey(flags: NSEvent.ModifierFlags, keyCode: Int, event: NSEvent) -> Bool {
+        let binding = RewriteStore.shared.rewriteBinding()
+        var present = Set<String>()
+        if flags.contains(.control) { present.insert("control") }
+        if flags.contains(.option) { present.insert("option") }
+        if flags.contains(.shift) { present.insert("shift") }
+        if flags.contains(.command) { present.insert("command") }
+        let chars = (event.charactersIgnoringModifiers ?? "").lowercased()
+        let key: String
+        if keyCode == kVK_ANSI_R { key = "r" }
+        else if keyCode == kVK_ANSI_Z { key = "z" }
+        else if chars.count == 1 { key = chars }
+        else { return false }
+        return binding.matches(flags: present, key: key)
+    }
+
+    private func invokeAIRewrite(client: IMKTextInput & NSObjectProtocol) {
+        if !AISuggester.shared.isReady {
+            openAIConfig(nil)
+            return
+        }
+        AISuggester.shared.cancelPending()
+        invalidatePendingEnglishCandidates()
+
+        let imeBuffer: String
+        if activeLanguage == .burmese {
+            imeBuffer = committedWordPrefix + finalizedText(composition.text)
+        } else {
+            imeBuffer = englishWord
+        }
+
+        let topLearned = (activeLanguage == .burmese) ? learnedBurmese : learnedEnglish
+        let style = AIUserLearner.shared.styleContext(for: activeLanguage, topLearned: topLearned)
+        let caret = caretScreenRect(from: client, markedLength: (displayText(composition.text) as NSString).length)
+
+        RewriteController.shared.invoke(
+            client: client,
+            imeBuffer: imeBuffer,
+            styleContext: style,
+            present: { completions, rect in
+                CandidatesPanel.shared.show(completions, near: rect)
+            },
+            caret: caret
+        )
     }
 
     private func refreshAIProfileNow() {
@@ -606,6 +710,35 @@ final class MBoardInputController: IMKInputController {
     private func applyCompletion(_ completion: Completion, to client: IMKTextInput) {
         AISuggester.shared.cancelPending()
         englishGeneration &+= 1
+
+        // Rewrite variants / confirm / error rows — never fall through to word-completion insert.
+        if completion.isRewrite || completion.isNonInsertableRow || RewriteController.shared.isActive {
+            let caret = caretScreenRect(from: client, markedLength: (displayText(composition.text) as NSString).length)
+            let topLearned = (activeLanguage == .burmese) ? learnedBurmese : learnedEnglish
+            let style = AIUserLearner.shared.styleContext(for: activeLanguage, topLearned: topLearned)
+            let handled = RewriteController.shared.handlePick(
+                completion,
+                client: client,
+                styleContext: style,
+                present: { completions, rect in
+                    CandidatesPanel.shared.show(completions, near: rect)
+                },
+                caret: caret
+            )
+            if handled {
+                if case .rewriteInsert = completion.action {
+                    // Clear IME buffers after a successful Tier A replace.
+                    composition = BurmeseComposition()
+                    committedWordPrefix = ""
+                    englishWord = ""
+                }
+                return
+            }
+            if completion.isNonInsertableRow {
+                CandidatesPanel.shared.hide()
+                return
+            }
+        }
 
         if activeLanguage == .english {
             let typed = englishWord
