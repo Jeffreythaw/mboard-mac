@@ -3,6 +3,10 @@ import InputMethodKit
 
 /// Week-1 AI Rewrite host-matrix spike. Trigger with ⌃⌥P while MBoard is active.
 /// Writes JSONL to ~/Library/Logs/MBoard/host-probe.jsonl — no network, no API keys.
+///
+/// Privacy: text previews are logged only when the selection is exactly the probe
+/// marker (`⟦MBPROBE⟧`). Neighbor/caret window host reads are skipped otherwise,
+/// so private drafts are not written to disk (Codex P2 / discussion_r4766369411).
 @MainActor
 enum HostProbe {
     private static let logDir = FileManager.default.homeDirectoryForCurrentUser
@@ -10,6 +14,7 @@ enum HostProbe {
     private static let logURL = logDir.appendingPathComponent("host-probe.jsonl")
     private static let marker = "⟦MBPROBE⟧"
     private static let replaced = "⟦MBOK⟧"
+    private static let redacted = "[redacted]"
 
     static func run(
         client: IMKTextInput & NSObjectProtocol,
@@ -33,43 +38,45 @@ enum HostProbe {
         let docLen = client.length()
         row["documentLength"] = docLen
 
-        // attributedSubstring / string around selection
+        // attributedSubstring — lengths / nil / marker equality always; previews only for marker.
+        var isProbeSelection = false
         if sel.location != NSNotFound {
             let attr = client.attributedSubstring(from: sel)
             let plain = attr?.string
+            isProbeSelection = (plain == marker)
             row["attrSubstringNil"] = attr == nil
             row["attrSubstringUTF16"] = (plain as NSString?)?.length ?? -1
-            row["attrSubstringPreview"] = preview(plain)
-            row["attrSubstringEqualsMarker"] = plain == marker || plain?.contains(marker) == true
+            row["attrSubstringEqualsMarker"] = isProbeSelection
+            row["attrSubstringPreview"] = safePreview(plain, allowPlain: isProbeSelection)
 
-            // Slightly wider neighborhood for undo verify experiments
-            let neighborhoodLoc = max(0, Int(sel.location) - 8)
-            let neighborhoodLen = min(Int(docLen > 0 ? docLen : 64), Int(sel.length) + 16)
-            let neighRange = NSRange(location: neighborhoodLoc, length: max(0, neighborhoodLen))
-            let neigh = client.attributedSubstring(from: neighRange)?.string
-            row["neighborhoodPreview"] = preview(neigh)
+            // Neighbor / caret windows can contain private drafts — only read when
+            // selection is exactly the probe marker (same gate as replace).
+            if isProbeSelection {
+                let neighborhoodLoc = max(0, Int(sel.location) - 8)
+                let neighborhoodLen = min(Int(docLen > 0 ? docLen : 64), Int(sel.length) + 16)
+                let neighRange = NSRange(location: neighborhoodLoc, length: max(0, neighborhoodLen))
+                let neigh = client.attributedSubstring(from: neighRange)?.string
+                row["neighborhoodPreview"] = safePreview(neigh, allowPlain: true)
+            } else {
+                row["neighborhoodPreview"] = redacted
+                row["neighborHostReadSkipped"] = true
+            }
 
-            // Chromium often reports caret (len=0) + length()==0; probe before-caret window anyway.
             if sel.length == 0 {
-                let beforeLoc = max(0, Int(sel.location) - 32)
-                let beforeLen = Int(sel.location) - beforeLoc
-                if beforeLen > 0 {
-                    let beforeRange = NSRange(location: beforeLoc, length: beforeLen)
-                    let before = client.attributedSubstring(from: beforeRange)?.string
-                    row["beforeCaretNil"] = before == nil
-                    row["beforeCaretPreview"] = preview(before)
-                }
-                let afterRange = NSRange(location: Int(sel.location), length: 32)
-                let after = client.attributedSubstring(from: afterRange)?.string
-                row["afterCaretNil"] = after == nil
-                row["afterCaretPreview"] = preview(after)
+                // Caret-only: do not scrape before/after text unless somehow marker
+                // (impossible for len=0); record capability flags only.
+                row["beforeCaretPreview"] = redacted
+                row["afterCaretPreview"] = redacted
+                row["caretWindowHostReadSkipped"] = true
             }
         } else {
             row["attrSubstringNil"] = true
             row["attrSubstringUTF16"] = -1
+            row["attrSubstringPreview"] = ""
+            row["attrSubstringEqualsMarker"] = false
         }
 
-        // Marked-text ownership (what MBoard already tracks)
+        // Marked-text ownership (what MBoard already tracks) — lengths only, no englishWord text.
         row["imeOwnsMarked"] = compositionMarkedLength > 0
         row["imeOwnsEnglishPrefix"] = !englishWord.isEmpty
 
@@ -81,9 +88,7 @@ enum HostProbe {
         // Avoids mangling arbitrary drafts (UnimeType rule: no blind destructive write).
         var replaceResult = "skipped"
         var undoReadBack = "skipped"
-        if sel.location != NSNotFound,
-           let plain = client.attributedSubstring(from: sel)?.string,
-           plain == marker {
+        if isProbeSelection, sel.location != NSNotFound {
             client.insertText(replaced, replacementRange: sel)
             // Allow host to settle
             Thread.sleep(forTimeInterval: 0.05)
@@ -106,7 +111,9 @@ enum HostProbe {
             } else {
                 afterText = nil
             }
-            row["afterReplacePreview"] = preview(afterText)
+            // After-replace preview: allow only known probe tokens; otherwise redact.
+            let afterIsProbeToken = (afterText == replaced || afterText == marker)
+            row["afterReplacePreview"] = safePreview(afterText, allowPlain: afterIsProbeToken)
 
             if afterText == replaced {
                 replaceResult = "tierA_replace_ok"
@@ -118,7 +125,6 @@ enum HostProbe {
                 replaceResult = "inserted_range_uncertain"
                 undoReadBack = "partial"
             } else {
-                // Try document-wide? Too risky. Record fail.
                 replaceResult = "replace_unverified"
                 undoReadBack = "unreadable"
             }
@@ -145,6 +151,7 @@ enum HostProbe {
             replace: replaceResult,
             ownsMarked: compositionMarkedLength > 0 || !englishWord.isEmpty
         )
+        row["probeSelectionOnlyLogging"] = true
 
         append(row)
         NSLog("[MBoard HostProbe] wrote row for %@", row["bundleId"] as? String ?? "?")
@@ -170,8 +177,10 @@ enum HostProbe {
         ]
     }
 
-    private static func preview(_ s: String?) -> String {
+    /// Log plaintext only for the explicit probe-marker path; otherwise redact.
+    private static func safePreview(_ s: String?, allowPlain: Bool) -> String {
         guard let s else { return "" }
+        guard allowPlain else { return redacted }
         let trimmed = s.replacingOccurrences(of: "\n", with: "\\n")
         if trimmed.count <= 48 { return trimmed }
         return String(trimmed.prefix(48)) + "…"

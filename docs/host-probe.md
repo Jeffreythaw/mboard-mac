@@ -14,6 +14,8 @@ Temporary IMK capability probe for the AI Rewrite host matrix. **Not** the rewri
 
 Replace runs only when `attributedSubstring(selectedRange)` **exactly** equals the marker — no blind destructive writes.
 
+**Privacy:** JSONL previews are logged only for that exact marker selection. Neighbor/caret host reads are skipped otherwise; non-marker selections log `[redacted]` (lengths/ranges/flags only).
+
 ## Matrix deliverable
 
 Project doc: `ai-rewrite-host-matrix.md` (Cursor Project store / docs).
