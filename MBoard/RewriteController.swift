@@ -268,16 +268,27 @@ final class RewriteController {
             styleContext: styleContext,
             maxTokens: cfg.maxTokens,
             timeout: cfg.requestTimeoutSeconds
-        ) { [weak self] parsed in
+        ) { [weak self] result in
             guard let self else { return }
             guard case .pending(let snap, let maskResult) = self.phase else { return }
-            guard let parsed else {
+            let parsed: RewriteAxisVariants
+            switch result {
+            case .failure(let failure):
                 RewriteCounters.increment(.rejectJSON)
                 self.phase = .idle
                 self.restorePasteboard(self.pendingSavedClipboard)
                 self.pendingSavedClipboard = nil
-                present([.rewriteError("Rewrite failed — try again")], caret)
+                switch failure {
+                case .cancelled:
+                    return
+                case .disabledOrMissingKey, .keyRejected:
+                    present([.rewriteError(failure.toastMessage, actionID: "configure")], caret)
+                case .network, .httpStatus, .modelUnavailable, .badResponse:
+                    present([.rewriteError(failure.toastMessage)], caret)
+                }
                 return
+            case .success(let value):
+                parsed = value
             }
 
             let collapsed = RewriteResponseParser.collapseRuntimeDuplicates(parsed)

@@ -4,9 +4,39 @@ import Foundation
 struct AIConfig: Codable {
     var enabled: Bool
     var provider: String      // "gemini" or "openai-compatible"
-    var model: String         // e.g. "gemini-2.5-flash-lite"
+    var model: String         // e.g. "gemini-3.5-flash-lite"
     var apiKey: String
     var baseURL: String       // used when provider == "openai-compatible"
+}
+
+/// User-safe failure reason for AI raw requests (never includes secrets).
+enum AIRequestFailure: Error, Equatable {
+    case disabledOrMissingKey
+    case network
+    case httpStatus(Int)
+    case modelUnavailable
+    case keyRejected
+    case badResponse
+    case cancelled
+
+    var toastMessage: String {
+        switch self {
+        case .disabledOrMissingKey:
+            return "Key missing — Configure AI…"
+        case .network:
+            return "AI request failed — check network"
+        case .modelUnavailable:
+            return "AI model unavailable — update AI config"
+        case .keyRejected:
+            return "AI key rejected — Configure AI…"
+        case .badResponse:
+            return "Rewrite failed — bad AI response"
+        case .httpStatus:
+            return "AI request failed — try again"
+        case .cancelled:
+            return "Rewrite cancelled"
+        }
+    }
 }
 
 @MainActor
@@ -34,26 +64,47 @@ final class AISuggester {
         let template = AIConfig(
             enabled: false,
             provider: "gemini",
-            model: "gemini-2.5-flash-lite",
+            model: Self.defaultGeminiModel,
             apiKey: "",
             baseURL: "https://api.openai.com/v1/chat/completions"
         )
         AIUserLearner.writePrivateJSON(template, to: configURL)
     }
 
+    /// Current Gemini default. Older flash-lite IDs 404 for new keys.
+    static let defaultGeminiModel = "gemini-3.5-flash-lite"
+    /// Models Google has retired / blocked for new users — migrate quietly on load.
+    private static let retiredGeminiModels: Set<String> = [
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash-lite",
+        "gemini-2.0-flash",
+    ]
+
     func loadConfig() -> AIConfig {
         ensureDefaultConfigFile()
         guard let data = try? Data(contentsOf: configURL),
               var cfg = try? JSONDecoder().decode(AIConfig.self, from: data) else {
-            return AIConfig(enabled: false, provider: "gemini", model: "gemini-2.5-flash-lite", apiKey: "", baseURL: "")
+            return AIConfig(
+                enabled: false,
+                provider: "gemini",
+                model: Self.defaultGeminiModel,
+                apiKey: "",
+                baseURL: ""
+            )
         }
         // Keep local key file owner-only even if an older install wrote 0644.
         AIUserLearner.ensurePrivateFilePermissions(at: configURL)
+        var dirty = false
         let key = cfg.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if !cfg.enabled && !key.isEmpty && !UserDefaults.standard.bool(forKey: "aiExplicitlyDisabled") {
             cfg.enabled = true
-            saveConfig(cfg)
+            dirty = true
         }
+        if cfg.provider == "gemini", Self.retiredGeminiModels.contains(cfg.model) {
+            cfg.model = Self.defaultGeminiModel
+            dirty = true
+        }
+        if dirty { saveConfig(cfg) }
         return cfg
     }
 
@@ -72,20 +123,20 @@ final class AISuggester {
     }
 
     /// One-shot rewrite: Friendly / Professional / Brief in a single API round-trip.
-    /// Calls `onResult` with parsed variants, or `nil` on cancel / network / parse failure.
+    /// Calls `onResult` with parsed variants, or a user-safe failure (never secrets).
     func requestRewrite(
         maskedDraft: String,
         targetHint: String,
         styleContext: String?,
         maxTokens: Int = 400,
         timeout: TimeInterval = 8,
-        onResult: @escaping (RewriteAxisVariants?) -> Void
+        onResult: @escaping (Result<RewriteAxisVariants, AIRequestFailure>) -> Void
     ) {
         cancelPending()
         let cfg = loadConfig()
         let key = cfg.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard cfg.enabled, !key.isEmpty else {
-            onResult(nil)
+            onResult(.failure(.disabledOrMissingKey))
             return
         }
 
@@ -95,19 +146,25 @@ final class AISuggester {
                 targetHint: targetHint,
                 styleContext: styleContext
             )
-            let raw = await Self.requestRawText(
+            let outcome = await Self.requestRawTextDetailed(
                 cfg: cfg,
                 apiKey: key,
                 prompt: prompt,
                 maxTokens: maxTokens,
                 timeout: timeout
             )
+            // Cancelled mid-flight: RewriteController already reset UI; skip callback.
             guard !Task.isCancelled else { return }
-            guard let raw, let parsed = RewriteResponseParser.parse(raw) else {
-                onResult(nil)
-                return
+            switch outcome {
+            case .success(let raw):
+                if let parsed = RewriteResponseParser.parse(raw) {
+                    onResult(.success(parsed))
+                } else {
+                    onResult(.failure(.badResponse))
+                }
+            case .failure(let err):
+                onResult(.failure(err))
             }
-            onResult(parsed)
         }
     }
 
@@ -233,6 +290,25 @@ final class AISuggester {
         maxTokens: Int,
         timeout: TimeInterval
     ) async -> String? {
+        switch await requestRawTextDetailed(
+            cfg: cfg,
+            apiKey: apiKey,
+            prompt: prompt,
+            maxTokens: maxTokens,
+            timeout: timeout
+        ) {
+        case .success(let text): return text
+        case .failure: return nil
+        }
+    }
+
+    static func requestRawTextDetailed(
+        cfg: AIConfig,
+        apiKey: String,
+        prompt: String,
+        maxTokens: Int,
+        timeout: TimeInterval
+    ) async -> Result<String, AIRequestFailure> {
         if cfg.provider == "openai-compatible", let url = URL(string: cfg.baseURL) {
             var req = URLRequest(url: url, timeoutInterval: timeout)
             req.httpMethod = "POST"
@@ -245,38 +321,87 @@ final class AISuggester {
                 "max_tokens": maxTokens,
             ]
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-            guard let (data, _) = try? await URLSession.shared.data(for: req),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let choices = json["choices"] as? [[String: Any]],
-                  let msg = choices.first?["message"] as? [String: Any],
-                  let content = msg["content"] as? String else { return nil }
-            return content
+            do {
+                let (data, response) = try await URLSession.shared.data(for: req)
+                if let failure = classifyHTTPFailure(response: response, data: data) {
+                    return .failure(failure)
+                }
+                guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let choices = json["choices"] as? [[String: Any]],
+                      let msg = choices.first?["message"] as? [String: Any],
+                      let content = msg["content"] as? String else {
+                    return .failure(.badResponse)
+                }
+                return .success(content)
+            } catch {
+                return .failure(.network)
+            }
         } else {
-            let model = cfg.model.isEmpty ? "gemini-2.5-flash-lite" : cfg.model
+            let model = cfg.model.isEmpty ? defaultGeminiModel : cfg.model
             guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent?key=\(apiKey)") else {
-                return nil
+                return .failure(.badResponse)
             }
             var req = URLRequest(url: url, timeoutInterval: timeout)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            var generationConfig: [String: Any] = [
+                "temperature": 0.2,
+                "maxOutputTokens": maxTokens,
+                "responseMimeType": "application/json",
+            ]
+            // thinkingConfig is valid on gemini-2.5* but 400s on gemini-3.5-flash-lite.
+            if model.hasPrefix("gemini-2.5") {
+                generationConfig["thinkingConfig"] = ["thinkingBudget": 0]
+            }
             let body: [String: Any] = [
                 "contents": [["parts": [["text": prompt]]]],
-                "generationConfig": [
-                    "temperature": 0.2,
-                    "maxOutputTokens": maxTokens,
-                    "responseMimeType": "application/json",
-                    "thinkingConfig": ["thinkingBudget": 0],
-                ],
+                "generationConfig": generationConfig,
             ]
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-            guard let (data, _) = try? await URLSession.shared.data(for: req),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let candidates = json["candidates"] as? [[String: Any]],
-                  let content = candidates.first?["content"] as? [String: Any],
-                  let parts = content["parts"] as? [[String: Any]],
-                  let text = parts.first?["text"] as? String else { return nil }
-            return text
+            do {
+                let (data, response) = try await URLSession.shared.data(for: req)
+                if let failure = classifyHTTPFailure(response: response, data: data) {
+                    return .failure(failure)
+                }
+                guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let candidates = json["candidates"] as? [[String: Any]],
+                      let content = candidates.first?["content"] as? [String: Any],
+                      let parts = content["parts"] as? [[String: Any]],
+                      let text = parts.first?["text"] as? String else {
+                    return .failure(.badResponse)
+                }
+                return .success(text)
+            } catch {
+                return .failure(.network)
+            }
         }
+    }
+
+    /// Map provider HTTP errors to user-safe toasts. Never returns response bodies or keys.
+    static func classifyHTTPFailure(response: URLResponse?, data: Data) -> AIRequestFailure? {
+        guard let http = response as? HTTPURLResponse else { return .network }
+        guard !(200...299).contains(http.statusCode) else { return nil }
+        if http.statusCode == 401 || http.statusCode == 403 {
+            return .keyRejected
+        }
+        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let err = json["error"] as? [String: Any] {
+            let status = ((err["status"] as? String) ?? "").uppercased()
+            let message = ((err["message"] as? String) ?? "").lowercased()
+            if http.statusCode == 404
+                || status == "NOT_FOUND"
+                || message.contains("no longer available")
+                || message.contains("not found") {
+                return .modelUnavailable
+            }
+            if status == "UNAUTHENTICATED" || status == "PERMISSION_DENIED" {
+                return .keyRejected
+            }
+        }
+        if http.statusCode == 404 {
+            return .modelUnavailable
+        }
+        return .httpStatus(http.statusCode)
     }
 
     private static func parseStringArray(from raw: String) -> [String] {
