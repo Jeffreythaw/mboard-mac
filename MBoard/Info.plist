@@ -22,6 +22,59 @@
 	<string>0.2.2</string>
 	<key>CFBundleVersion</key>
 	<string>4</string>
+	<key>ComponentInputModeDict</key>
+	<dict>
+		<key>tsInputModeListKey</key>
+		<dict>
+			<key>com.eimg.inputmethod.MBoard.Burmese</key>
+			<dict>
+				<key>TISInputSourceID</key>
+				<string>com.eimg.inputmethod.MBoard.Burmese</string>
+				<key>TISIntendedLanguage</key>
+				<string>my</string>
+				<key>tsInputModeAlternateMenuIconFileKey</key>
+				<string>MBoardMY.tiff</string>
+				<key>tsInputModeDefaultStateKey</key>
+				<true/>
+				<key>tsInputModeIsVisibleKey</key>
+				<true/>
+				<key>tsInputModeMenuIconFileKey</key>
+				<string>MBoardMY.tiff</string>
+				<key>tsInputModePaletteIconFileKey</key>
+				<string>MBoardMY.tiff</string>
+				<key>tsInputModePrimaryInScriptKey</key>
+				<true/>
+				<key>tsInputModeScriptKey</key>
+				<string>smUnicode</string>
+			</dict>
+			<key>com.eimg.inputmethod.MBoard.English</key>
+			<dict>
+				<key>TISInputSourceID</key>
+				<string>com.eimg.inputmethod.MBoard.English</string>
+				<key>TISIntendedLanguage</key>
+				<string>en</string>
+				<key>tsInputModeAlternateMenuIconFileKey</key>
+				<string>MBoardEN.tiff</string>
+				<key>tsInputModeDefaultStateKey</key>
+				<true/>
+				<key>tsInputModeIsVisibleKey</key>
+				<true/>
+				<key>tsInputModeMenuIconFileKey</key>
+				<string>MBoardEN.tiff</string>
+				<key>tsInputModePaletteIconFileKey</key>
+				<string>MBoardEN.tiff</string>
+				<key>tsInputModePrimaryInScriptKey</key>
+				<true/>
+				<key>tsInputModeScriptKey</key>
+				<string>smRoman</string>
+			</dict>
+		</dict>
+		<key>tsVisibleInputModeOrderedArrayKey</key>
+		<array>
+			<string>com.eimg.inputmethod.MBoard.Burmese</string>
+			<string>com.eimg.inputmethod.MBoard.English</string>
+		</array>
+	</dict>
 	<key>InputMethodConnectionName</key>
 	<string>MBoard_1_Connection</string>
 	<key>InputMethodServerControllerClass</key>

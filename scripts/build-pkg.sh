@@ -53,11 +53,20 @@ import Carbon
 import Foundation
 let appURL = URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL
 _ = TISRegisterInputSource(appURL)
-let filter = [kTISPropertyInputSourceID as String: "com.eimg.inputmethod.MBoard"] as CFDictionary
-if let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
-   let src = list.first {
-    _ = TISEnableInputSource(src)
+for id in [
+    "com.eimg.inputmethod.MBoard",
+    "com.eimg.inputmethod.MBoard.Burmese",
+    "com.eimg.inputmethod.MBoard.English",
+] {
+    let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
+    if let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
+       let src = list.first {
+        _ = TISEnableInputSource(src)
+    }
 }
+let textInput = UserDefaults(suiteName: "com.apple.menuextra.textinput") ?? .standard
+textInput.set(false, forKey: "ModeNameVisible")
+textInput.synchronize()
 SWIFT
 )
 

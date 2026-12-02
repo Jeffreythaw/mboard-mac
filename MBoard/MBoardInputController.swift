@@ -6,6 +6,9 @@ import InputMethodKit
 @objc(MBoardInputController)
 final class MBoardInputController: IMKInputController {
     private static let suggestionsPrefKey = "wordSuggestionsEnabled"
+    /// Keys in Info.plist `ComponentInputModeDict` — drive the system Input menu M/E icons.
+    private static let burmeseModeID = "com.eimg.inputmethod.MBoard.Burmese"
+    private static let englishModeID = "com.eimg.inputmethod.MBoard.English"
     private let notFoundRange = NSRange(location: NSNotFound, length: 0)
 
     private var activeLanguage: Language {
@@ -49,6 +52,10 @@ final class MBoardInputController: IMKInputController {
         bindStatusBar()
         StatusBarController.shared.setActiveInputSource(true)
         StatusBarController.shared.setLanguage(activeLanguage)
+        // Align system Input menu icon with the in-app language on activation.
+        if let inputClient {
+            selectSystemInputMode(for: activeLanguage, client: inputClient)
+        }
     }
 
     override func deactivateServer(_ sender: Any!) {
@@ -74,6 +81,13 @@ final class MBoardInputController: IMKInputController {
         }
     }
 
+    /// System Input menu / Caps Lock mode switch → sync in-app MM/EN language.
+    override func setValue(_ value: Any!, forTag tag: Int, client sender: Any!) {
+        super.setValue(value, forTag: tag, client: sender)
+        guard tag == kTextServiceInputModePropertyTag,
+              let mode = value as? String else { return }
+        applySystemInputMode(mode, client: sender as? (IMKTextInput & NSObjectProtocol))
+    }
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
         guard let event, event.type == .keyDown,
@@ -99,8 +113,11 @@ final class MBoardInputController: IMKInputController {
             commitPending(to: client)
             resetBuffers(keepPreviousWord: false)
             CandidatesPanel.shared.hide()
-            activeLanguage = (activeLanguage == .burmese) ? .english : .burmese
-            StatusBarController.shared.setLanguage(activeLanguage)
+            let next: Language = (activeLanguage == .burmese) ? .english : .burmese
+            activeLanguage = next
+            StatusBarController.shared.setLanguage(next)
+            // Ask TSM to select the matching input mode so the system Input menu icon flips M ↔ E.
+            selectSystemInputMode(for: next, client: client)
             return true
         }
 
@@ -572,13 +589,57 @@ final class MBoardInputController: IMKInputController {
 
     @objc private func toggleLanguageMode(_ sender: Any?) {
         AISuggester.shared.cancelPending()
+        RewriteController.shared.cancel()
         if let client = lastClient {
             commitPending(to: client)
         }
         resetBuffers(keepPreviousWord: false)
         CandidatesPanel.shared.hide()
-        activeLanguage = (activeLanguage == .burmese) ? .english : .burmese
-        StatusBarController.shared.setLanguage(activeLanguage)
+        let next: Language = (activeLanguage == .burmese) ? .english : .burmese
+        activeLanguage = next
+        StatusBarController.shared.setLanguage(next)
+        if let client = lastClient {
+            selectSystemInputMode(for: next, client: client)
+        }
+    }
+
+    private func modeID(for language: Language) -> String {
+        switch language {
+        case .burmese: return Self.burmeseModeID
+        case .english: return Self.englishModeID
+        }
+    }
+
+    private func language(forModeID mode: String) -> Language? {
+        if mode == Self.englishModeID || mode.hasSuffix(".English") {
+            return .english
+        }
+        if mode == Self.burmeseModeID || mode.hasSuffix(".Burmese") || mode == "com.eimg.inputmethod.MBoard" {
+            return .burmese
+        }
+        return nil
+    }
+
+    /// Tell Text Input Sources to switch mode (updates system Input menu icon).
+    private func selectSystemInputMode(for language: Language, client: IMKTextInput & NSObjectProtocol) {
+        client.selectMode(modeID(for: language))
+    }
+
+    private func applySystemInputMode(_ mode: String, client: (IMKTextInput & NSObjectProtocol)?) {
+        guard let next = language(forModeID: mode), next != activeLanguage else {
+            // Still refresh status appearance when re-selecting the same mode.
+            StatusBarController.shared.setLanguage(activeLanguage)
+            return
+        }
+        AISuggester.shared.cancelPending()
+        RewriteController.shared.cancel()
+        if let client = client ?? lastClient {
+            commitPending(to: client)
+        }
+        resetBuffers(keepPreviousWord: false)
+        CandidatesPanel.shared.hide()
+        activeLanguage = next
+        StatusBarController.shared.setLanguage(next)
     }
 
     @objc private func toggleAISuggestions(_ sender: Any?) {

@@ -47,12 +47,31 @@ let appURL = URL(fileURLWithPath: appPath) as CFURL
 let regStatus = TISRegisterInputSource(appURL)
 print("TISRegisterInputSource status: \(regStatus)")
 
-let filter = [kTISPropertyInputSourceID as String: "com.eimg.inputmethod.MBoard"] as CFDictionary
-if let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
-   let source = list.first {
-    let st = TISEnableInputSource(source)
-    print("TISEnableInputSource(com.eimg.inputmethod.MBoard) status: \(st)")
+// Parent IM + per-mode sources (icons M / E live on the modes).
+let ids = [
+    "com.eimg.inputmethod.MBoard",
+    "com.eimg.inputmethod.MBoard.Burmese",
+    "com.eimg.inputmethod.MBoard.English",
+]
+for id in ids {
+    let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
+    if let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
+       let source = list.first {
+        let st = TISEnableInputSource(source)
+        print("TISEnableInputSource(\(id)) status: \(st)")
+    } else {
+        print("TISEnableInputSource(\(id)) — source not found yet")
+    }
 }
+
+// Prefer icon-only system Input menu (mode icons M/E); hide source name text.
+let textInput = UserDefaults(suiteName: "com.apple.menuextra.textinput") ?? .standard
+textInput.set(false, forKey: "ModeNameVisible")
+textInput.synchronize()
+let kill = Process()
+kill.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
+kill.arguments = ["TextInputMenuAgent"]
+try? kill.run()
 SWIFT
 
 echo "Installed to: $DEST_APP"
