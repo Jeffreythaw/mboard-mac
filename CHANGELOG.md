@@ -6,6 +6,7 @@
 - **Gemini model fix** — migrate off retired `flash-lite`; clearer failure toasts
 - **Tier A oneshot fix** — keep WhatsApp / Messages / Notes on Tier A after first accept (no clipboard degrade)
 - **Menu bar icon-only** — status item shows icon only (language / Off remain in tooltip + menu)
+- **System input-source name** — leftover “MBoard” beside the input-menu icon was macOS `ModeNameVisible`, not our status item; menu toggle “Show System Input Source Name” controls it
 - **AI personal learning** — privacy-hardened personal learning (already on main from 0.2.1 window)
 
 ## 0.2.1

@@ -42,8 +42,14 @@ final class StatusBarController: NSObject {
 
         // Icon-only menubar item (standard macOS pattern). Language / Off / update
         // state stays in the tooltip and menu — not as a title string beside the icon.
+        // Note: a separate "MBoard" label beside the system input-source icon is macOS's
+        // Input menu (ModeNameVisible), not this NSStatusItem — toggle it from our menu.
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.imagePosition = .imageOnly
+        if let button = item.button {
+            button.title = ""
+            button.attributedTitle = NSAttributedString(string: "")
+            button.imagePosition = .imageOnly
+        }
         statusItem = item
 
         updateAppearance()
@@ -118,10 +124,14 @@ final class StatusBarController: NSObject {
 
     private func updateAppearance() {
         guard let button = statusItem?.button else { return }
+        // Keep square / image-only every tick — AppKit can restore a title after menu rebuilds.
+        statusItem?.length = NSStatusItem.squareLength
+        button.imagePosition = .imageOnly
+        button.title = ""
+        button.attributedTitle = NSAttributedString(string: "")
         if frames.indices.contains(frameIndex) {
             button.image = frames[frameIndex]
         }
-        button.title = ""
         button.appearsDisabled = !isActiveInputSource
         if isActiveInputSource {
             let lang = currentLanguage == .burmese ? "MM" : "EN"
@@ -137,8 +147,26 @@ final class StatusBarController: NSObject {
         }
     }
 
+    /// macOS Input menu preference (all input sources), not our NSStatusItem title.
+    private var systemInputSourceNameVisible: Bool {
+        get {
+            UserDefaults(suiteName: "com.apple.menuextra.textinput")?
+                .object(forKey: "ModeNameVisible") as? Bool ?? true
+        }
+        set {
+            let defaults = UserDefaults(suiteName: "com.apple.menuextra.textinput") ?? .standard
+            defaults.set(newValue, forKey: "ModeNameVisible")
+            defaults.synchronize()
+            // TextInputMenuAgent only reloads the name visibility on relaunch.
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
+            task.arguments = ["TextInputMenuAgent"]
+            try? task.run()
+        }
+    }
+
     private func rebuildMenu() {
-        let m = NSMenu(title: "MBoard")
+        let m = NSMenu(title: "")
 
         if let upd = UpdateChecker.shared.availableUpdate {
             let title = UpdateChecker.shared.isInstalling
@@ -215,6 +243,15 @@ final class StatusBarController: NSObject {
         animItem.target = self
         animItem.state = animationEnabled ? .on : .off
         m.addItem(animItem)
+
+        let inputNameItem = NSMenuItem(
+            title: "Show System Input Source Name",
+            action: #selector(handleToggleSystemInputSourceName),
+            keyEquivalent: ""
+        )
+        inputNameItem.target = self
+        inputNameItem.state = systemInputSourceNameVisible ? .on : .off
+        m.addItem(inputNameItem)
 
         let clearItem = NSMenuItem(title: "Clear Learned Words", action: #selector(handleClearLearned), keyEquivalent: "")
         clearItem.target = self
@@ -299,6 +336,11 @@ final class StatusBarController: NSObject {
     @objc private func handleToggleAnimation() {
         UserDefaults.standard.set(!animationEnabled, forKey: "mboardAnimationEnabled")
         restartTimer()
+        rebuildMenu()
+    }
+
+    @objc private func handleToggleSystemInputSourceName() {
+        systemInputSourceNameVisible.toggle()
         rebuildMenu()
     }
 
