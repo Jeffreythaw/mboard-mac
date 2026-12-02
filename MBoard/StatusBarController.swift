@@ -156,9 +156,10 @@ final class StatusBarController: NSObject {
         let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
         guard let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
               let src = list.first else { return }
+        // TIS returns CFBoolean — `as? Bool` can fail and falsely look disabled.
         if let raw = TISGetInputSourceProperty(src, kTISPropertyInputSourceIsEnabled) {
-            let enabled = Unmanaged<AnyObject>.fromOpaque(raw).takeUnretainedValue() as? Bool ?? false
-            if enabled { return }
+            let cfBool = Unmanaged<CFBoolean>.fromOpaque(raw).takeUnretainedValue()
+            if CFBooleanGetValue(cfBool) { return }
         }
         _ = TISEnableInputSource(src)
     }
