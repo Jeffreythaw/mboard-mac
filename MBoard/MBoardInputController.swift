@@ -634,6 +634,9 @@ final class MBoardInputController: IMKInputController {
     /// can become CURRENT. `selectMode` alone is not enough for TextInputMenuAgent;
     /// `TISSelectInputSource` on the mode is. Skip TIS when already on that mode so
     /// we do not re-enter activate and fight ourselves.
+    ///
+    /// Selection must not re-`TISEnable` already-enabled sources — that opens
+    /// Keyboard Settings + the Allow sheet and can drop CURRENT onto U.S. ABC.
     private func selectSystemInputMode(for language: Language, client: IMKTextInput & NSObjectProtocol) {
         let id = modeID(for: language)
         if currentSelectedModeID() != id {
