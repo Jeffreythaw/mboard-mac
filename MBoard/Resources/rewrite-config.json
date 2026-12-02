@@ -1,0 +1,32 @@
+{
+  "rewriteHotkey": "ctrl+option+r",
+  "undoRewriteHotkey": "ctrl+option+z",
+  "maxSourceScalars": 500,
+  "requestTimeoutSeconds": 8,
+  "maxTokens": 400,
+  "allowedBundleIDs": [
+    "net.whatsapp.WhatsApp",
+    "com.apple.MobileSMS",
+    "com.apple.Notes",
+    "ru.keepcoder.Telegram",
+    "com.google.Chrome",
+    "com.apple.Safari",
+    "company.thebrowser.Browser",
+    "com.brave.Browser",
+    "com.microsoft.edgemac"
+  ],
+  "browserBundleIDs": [
+    "com.google.Chrome",
+    "com.apple.Safari",
+    "company.thebrowser.Browser",
+    "com.brave.Browser",
+    "com.microsoft.edgemac",
+    "com.operasoftware.Opera"
+  ],
+  "tierABundleIDs": [
+    "net.whatsapp.WhatsApp",
+    "com.apple.MobileSMS",
+    "com.apple.Notes"
+  ],
+  "burmeseRegister": null
+}

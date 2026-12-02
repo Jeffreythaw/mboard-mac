@@ -23,6 +23,7 @@ private final class CandidateRowView: NSView {
         didSet { updateColors() }
     }
     var onClick: (() -> Void)?
+    private var wordHeightConstraint: NSLayoutConstraint?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -34,7 +35,9 @@ private final class CandidateRowView: NSView {
         indexLabel.translatesAutoresizingMaskIntoConstraints = false
 
         wordLabel.font = MBoardFont.candidateFont(size: 17)
-        wordLabel.lineBreakMode = .byTruncatingTail
+        wordLabel.lineBreakMode = .byWordWrapping
+        wordLabel.maximumNumberOfLines = 4
+        wordLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         wordLabel.translatesAutoresizingMaskIntoConstraints = false
 
         hintLabel.font = NSFont.systemFont(ofSize: 11, weight: .medium)
@@ -48,14 +51,16 @@ private final class CandidateRowView: NSView {
         NSLayoutConstraint.activate([
             indexLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             indexLabel.widthAnchor.constraint(equalToConstant: 14),
-            indexLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            indexLabel.topAnchor.constraint(equalTo: topAnchor, constant: 8),
 
             wordLabel.leadingAnchor.constraint(equalTo: indexLabel.trailingAnchor, constant: 6),
             wordLabel.trailingAnchor.constraint(lessThanOrEqualTo: hintLabel.leadingAnchor, constant: -8),
-            wordLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            wordLabel.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            wordLabel.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -6),
 
             hintLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            hintLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            hintLabel.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            hintLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 110),
         ])
         updateColors()
     }
@@ -106,8 +111,10 @@ final class CandidatesPanel: NSPanel {
     private(set) var selectedIndex: Int?
     var onPick: ((Completion) -> Void)?
 
-    private let rowHeight: CGFloat = 34
+    private let baseRowHeight: CGFloat = 34
     private let pad: CGFloat = 4
+    private let maxPanelWidth: CGFloat = 520
+    private let minPanelWidth: CGFloat = 210
 
     private init() {
         super.init(
@@ -139,6 +146,11 @@ final class CandidatesPanel: NSPanel {
 
     var isShowing: Bool { isVisible && !items.isEmpty }
 
+    /// True when the panel is showing rewrite variants / action rows (modal digit keys apply).
+    var isShowingRewriteSession: Bool {
+        isShowing && items.contains { $0.isRewrite || $0.isActionRow || $0.isErrorRow || $0.isConfirmRow }
+    }
+
     func acceptTabCandidate() -> Completion? {
         guard !items.isEmpty else { return nil }
         let idx = selectedIndex ?? 0
@@ -148,6 +160,15 @@ final class CandidatesPanel: NSPanel {
     func acceptExplicitSelection() -> Completion? {
         guard let idx = selectedIndex, items.indices.contains(idx) else { return nil }
         return items[idx]
+    }
+
+    /// Modal `1`–`3` over rewrite **variant** rows only (skips action/error/confirm).
+    func acceptRewriteDigit(_ digit: Int) -> Completion? {
+        guard (1...3).contains(digit) else { return nil }
+        let variants = items.filter { $0.isRewrite && !$0.isNonInsertableRow }
+        let idx = digit - 1
+        guard variants.indices.contains(idx) else { return nil }
+        return variants[idx]
     }
 
     func show(_ completions: [Completion], near caretScreenRect: NSRect, preserveSelection: Bool = false) {
@@ -168,26 +189,45 @@ final class CandidatesPanel: NSPanel {
         rowViews.removeAll()
 
         let font = MBoardFont.candidateFont(size: 17)
+        let wantsWrap = capped.contains { $0.isRewrite || $0.isNonInsertableRow }
+        let measuringWidth: CGFloat = wantsWrap ? 420 : 280
+        let rowHeights: [CGFloat] = capped.map { item in
+            rowHeight(for: item, font: font, width: measuringWidth)
+        }
         let maxWordWidth = capped
-            .map { ($0.title as NSString).size(withAttributes: [.font: font]).width }
+            .map { ($0.title as NSString).boundingRect(
+                with: NSSize(width: measuringWidth, height: 200),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: font]
+            ).width }
             .max() ?? 150
-        let panelWidth = max(210, ceil(maxWordWidth) + 84)
-        let panelHeight = CGFloat(capped.count) * rowHeight + pad * 2
+        let panelWidth = min(maxPanelWidth, max(minPanelWidth, ceil(maxWordWidth) + 110))
+        let panelHeight = rowHeights.reduce(CGFloat(0), +) + pad * 2
 
         setContentSize(NSSize(width: panelWidth, height: panelHeight))
         container.frame = NSRect(origin: .zero, size: NSSize(width: panelWidth, height: panelHeight))
         container.layer?.borderColor = NSColor.separatorColor.cgColor
 
+        var y = panelHeight - pad
         for (index, item) in capped.enumerated() {
-            let y = panelHeight - pad - CGFloat(index + 1) * rowHeight
+            let h = rowHeights[index]
+            y -= h
             let row = CandidateRowView(frame: NSRect(
                 x: pad,
                 y: y,
                 width: panelWidth - pad * 2,
-                height: rowHeight
+                height: h
             ))
-            row.indexLabel.stringValue = "\(index + 1)"
+            let variantNumber = rewriteVariantNumber(for: item, in: capped)
+            if let n = variantNumber {
+                row.indexLabel.stringValue = "\(n)"
+            } else if item.isNonInsertableRow {
+                row.indexLabel.stringValue = "•"
+            } else {
+                row.indexLabel.stringValue = "\(index + 1)"
+            }
             row.wordLabel.stringValue = item.title
+            row.wordLabel.toolTip = item.title
             row.onClick = { [weak self] in
                 self?.onPick?(item)
             }
@@ -220,15 +260,53 @@ final class CandidatesPanel: NSPanel {
         refreshSelection()
     }
 
+    private func rewriteVariantNumber(for item: Completion, in all: [Completion]) -> Int? {
+        guard item.isRewrite, !item.isNonInsertableRow else { return nil }
+        let variants = all.filter { $0.isRewrite && !$0.isNonInsertableRow }
+        guard let idx = variants.firstIndex(of: item) else { return nil }
+        return idx + 1
+    }
+
+    private func rowHeight(for item: Completion, font: NSFont, width: CGFloat) -> CGFloat {
+        let rect = (item.title as NSString).boundingRect(
+            with: NSSize(width: width, height: 160),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font]
+        )
+        return max(baseRowHeight, ceil(rect.height) + 14)
+    }
+
     private func refreshSelection() {
         for (i, row) in rowViews.enumerated() {
-            let aiBadge = items.indices.contains(i) && items[i].isAI ? "✦ " : ""
+            guard items.indices.contains(i) else { continue }
+            let item = items[i]
+            let tone = item.toneLabel.map { "\($0) " } ?? ""
+            let aiBadge: String
+            if item.isErrorRow {
+                aiBadge = "!"
+            } else if item.isConfirmRow {
+                aiBadge = "?"
+            } else if item.isRewrite || item.isAI {
+                aiBadge = "✦ "
+            } else {
+                aiBadge = ""
+            }
             if let sel = selectedIndex {
                 row.highlight = (i == sel) ? .activeSelected : .none
-                row.hintLabel.stringValue = (i == sel) ? "\(aiBadge)⏎" : (items[i].isAI ? "✦" : "")
+                if item.isNonInsertableRow {
+                    row.hintLabel.stringValue = (i == sel) ? "\(tone)\(aiBadge)⏎" : "\(tone)\(aiBadge)".trimmingCharacters(in: .whitespaces)
+                } else {
+                    row.hintLabel.stringValue = (i == sel) ? "\(tone)\(aiBadge)⏎" : (item.isAI || item.isRewrite ? "\(tone)✦" : "")
+                }
             } else {
                 row.highlight = (i == 0) ? .defaultTab : .none
-                row.hintLabel.stringValue = (i == 0) ? "\(aiBadge)⇥" : (items[i].isAI ? "✦" : "")
+                if i == 0 {
+                    row.hintLabel.stringValue = "\(tone)\(aiBadge)⇥"
+                } else if item.isRewrite || item.isAI {
+                    row.hintLabel.stringValue = "\(tone)✦".trimmingCharacters(in: .whitespaces)
+                } else {
+                    row.hintLabel.stringValue = ""
+                }
             }
         }
     }

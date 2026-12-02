@@ -5,9 +5,20 @@ struct Completion: Equatable {
     let suffix: String
     var learned = false
     var isAI = false
+    /// Rewrite axis label shown in the candidate hint (`Friendly` / `Professional` / `Brief`).
+    var toneLabel: String? = nil
+    var isRewrite = false
+    /// Non-insertable row (error / confirm / guidance / toast).
+    var isActionRow = false
+    var isErrorRow = false
+    var isConfirmRow = false
     enum Action: Equatable {
         case append, replace(EnglishToken), selection, keep
         case textReplacement(TextReplacementMatch), keepShortcut(String)
+        /// Rewrite variant: replace the snapshotted draft span.
+        case rewriteInsert
+        /// Confirm / guidance / configure action — handled by rewrite state machine.
+        case rewriteAction(String)
     }
     var action = Action.append
 
@@ -21,6 +32,47 @@ struct Completion: Equatable {
     var isTextReplacement: Bool {
         if case .textReplacement = action { return true }
         return false
+    }
+
+    /// True when Tab/Enter/click must not insert `title` as host text.
+    var isNonInsertableRow: Bool {
+        isActionRow || isErrorRow || isConfirmRow
+    }
+
+    static func rewriteVariant(text: String, tone: String) -> Completion {
+        Completion(title: text, suffix: text, isAI: true, toneLabel: tone, isRewrite: true, action: .rewriteInsert)
+    }
+
+    static func rewriteError(_ message: String, actionID: String = "dismiss") -> Completion {
+        Completion(
+            title: message,
+            suffix: "",
+            isAI: true,
+            isActionRow: true,
+            isErrorRow: true,
+            action: .rewriteAction(actionID)
+        )
+    }
+
+    static func rewriteConfirm(_ message: String, actionID: String) -> Completion {
+        Completion(
+            title: message,
+            suffix: "",
+            isAI: true,
+            isActionRow: true,
+            isConfirmRow: true,
+            action: .rewriteAction(actionID)
+        )
+    }
+
+    static func rewriteGuidance(_ message: String, actionID: String = "dismiss") -> Completion {
+        Completion(
+            title: message,
+            suffix: "",
+            isAI: true,
+            isActionRow: true,
+            action: .rewriteAction(actionID)
+        )
     }
 
     func confirmed(from original: HostContext, to result: HostContext) -> Bool {
@@ -43,6 +95,8 @@ struct Completion: Equatable {
         case .replace(let token):
             return result.matchesCaret(in: original, before: before.dropLast(token.left.count) + title,
                                        after: String(after.dropFirst(token.right.count)))
+        case .rewriteInsert, .rewriteAction:
+            return false
         }
     }
 }

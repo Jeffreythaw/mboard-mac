@@ -1,0 +1,378 @@
+import Foundation
+
+/// Privacy pipeline for AI Rewrite drafts (design §5).
+/// Mask digits/times to reversible `{N#}` / `{T#}`; block `@` / URLs / paths.
+enum RewriteMasking {
+    static let maxSourceScalars = 500
+
+    enum BlockReason: Equatable {
+        case empty
+        case tooLong
+        case handleOrURL
+        case path
+    }
+
+    enum TimeDisplayStyle: Equatable {
+        case twentyFourHour
+        case twelveHour(isPM: Bool)
+    }
+
+    struct PlaceholderValue: Equatable {
+        enum Kind: Equatable {
+            case digits(normalizedArabic: String)
+            case time(hour: Int, minute: Int, style: TimeDisplayStyle)
+        }
+        let kind: Kind
+    }
+
+    struct MaskResult: Equatable {
+        let masked: String
+        let map: [String: PlaceholderValue]
+    }
+
+    /// Words that must remain unmasked (relative day / day-part).
+    static let keepWords: Set<String> = [
+        " tomorrow", " today", " tonight", " morning", " evening", " afternoon",
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        " mon", " tue", " wed", " thu", " fri", " sat", " sun",
+        "Tomorrow", "Today", "Tonight", "Morning", "Evening", "Afternoon",
+        "မနက်ဖြန်", "ဒီနေ့က", "ဒီနေ့", "ဒီည", "ညနေ", "မနက်", "မနက်ခင်း",
+        "တနင်္လာ", "အင်္ဂါ", "ဗုဒ္ဓဟူး", "ကြာသပတေး", "သောကြာ", "စနေ", "တနင်္ဂနွေ",
+        "တနင်္လာနေ့", "အင်္ဂါနေ့", "ဗုဒ္ဓဟူးနေ့", "ကြာသပတေးနေ့", "သောကြာနေ့", "စနေနေ့", "တနင်္ဂနွေနေ့",
+    ]
+
+    // MARK: - Gate
+
+    static func blockReason(for text: String, maxScalars: Int = maxSourceScalars) -> BlockReason? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return .empty }
+        if trimmed.unicodeScalars.count > maxScalars { return .tooLong }
+        if containsHandleOrURL(trimmed) { return .handleOrURL }
+        if containsPath(trimmed) { return .path }
+        return nil
+    }
+
+    static func containsHandleOrURL(_ text: String) -> Bool {
+        if text.contains("@") { return true }
+        let lower = text.lowercased()
+        if lower.contains("://") { return true }
+        if lower.range(of: #"\bhttps?\b"#, options: .regularExpression) != nil { return true }
+        if lower.range(of: #"\bwww\."#, options: .regularExpression) != nil { return true }
+        return false
+    }
+
+    static func containsPath(_ text: String) -> Bool {
+        // Absolute or home-relative path fragments (not URLs — those already blocked).
+        if text.range(of: #"(^|[\s])(/Users/|/home/|~/)"#, options: .regularExpression) != nil {
+            return true
+        }
+        // Windows drive path e.g. C:\Users\...
+        if text.range(of: #"\b[A-Za-z]:\\[^\\/ ]"#, options: .regularExpression) != nil {
+            return true
+        }
+        return false
+    }
+
+    // MARK: - Mask
+
+    static func mask(_ text: String) -> MaskResult {
+        var map: [String: PlaceholderValue] = [:]
+        var nIndex = 0
+        var tIndex = 0
+        var output = ""
+        let chars = Array(text)
+        var i = 0
+
+        while i < chars.count {
+            // Prefer time tokens before bare digit runs.
+            if let (len, value) = matchTime(chars, at: i) {
+                tIndex += 1
+                let key = "T\(tIndex)"
+                map[key] = value
+                output += "{\(key)}"
+                i += len
+                continue
+            }
+            if let (len, digits) = matchDigitRun(chars, at: i) {
+                nIndex += 1
+                let key = "N\(nIndex)"
+                map[key] = PlaceholderValue(kind: .digits(normalizedArabic: digits))
+                output += "{\(key)}"
+                i += len
+                continue
+            }
+            output.append(chars[i])
+            i += 1
+        }
+        return MaskResult(masked: output, map: map)
+    }
+
+    // MARK: - Unmask + bidirectional
+
+    /// Count `{N#}` / `{T#}` occurrences in text.
+    static func placeholderCounts(in text: String) -> [String: Int] {
+        var counts: [String: Int] = [:]
+        let pattern = #"\{([NT]\d+)\}"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [:] }
+        let ns = text as NSString
+        let range = NSRange(location: 0, length: ns.length)
+        for match in regex.matches(in: text, range: range) {
+            guard match.numberOfRanges >= 2,
+                  let r = Range(match.range(at: 1), in: text) else { continue }
+            let id = String(text[r])
+            counts[id, default: 0] += 1
+        }
+        return counts
+    }
+
+    /// Bidirectional check: every source placeholder appears ≥ source count; no invented ids.
+    static func passesBidirectionalCheck(variant: String, sourceMasked: String) -> Bool {
+        let sourceCounts = placeholderCounts(in: sourceMasked)
+        let variantCounts = placeholderCounts(in: variant)
+        for (id, need) in sourceCounts {
+            guard (variantCounts[id] ?? 0) >= need else { return false }
+        }
+        for id in variantCounts.keys where sourceCounts[id] == nil {
+            return false
+        }
+        return true
+    }
+
+    /// Format placeholders for target language and reject leftovers.
+    static func unmask(
+        _ variant: String,
+        map: [String: PlaceholderValue],
+        targetEnglish: Bool
+    ) -> String? {
+        var result = variant
+        // Replace longer keys first so N10 isn't partially eaten by N1.
+        let keys = map.keys.sorted { a, b in
+            if a.count != b.count { return a.count > b.count }
+            return a > b
+        }
+        for key in keys {
+            guard let value = map[key] else { continue }
+            let rendered = render(value, targetEnglish: targetEnglish)
+            result = result.replacingOccurrences(of: "{\(key)}", with: rendered)
+        }
+        // No raw placeholders may remain.
+        if result.range(of: #"\{[NT]\d+\}"#, options: .regularExpression) != nil {
+            return nil
+        }
+        return result
+    }
+
+    static func render(_ value: PlaceholderValue, targetEnglish: Bool) -> String {
+        switch value.kind {
+        case .digits(let arabic):
+            if targetEnglish {
+                return arabic
+            }
+            return myanmarDigits(fromArabic: arabic)
+        case .time(let hour, let minute, let style):
+            switch style {
+            case .twentyFourHour:
+                let h = String(format: "%02d", hour)
+                let m = String(format: "%02d", minute)
+                let base = "\(h):\(m)"
+                return targetEnglish ? base : myanmarDigits(fromArabic: base)
+            case .twelveHour(let isPM):
+                let displayHour = hour == 0 ? 12 : (hour > 12 ? hour - 12 : hour)
+                let suffix = isPM ? " pm" : " am"
+                if minute == 0 {
+                    return "\(displayHour)\(suffix)"
+                }
+                let m = String(format: "%02d", minute)
+                return "\(displayHour):\(m)\(suffix)"
+            }
+        }
+    }
+
+    // MARK: - Tokenizers
+
+    private static func matchTime(_ chars: [Character], at i: Int) -> (Int, PlaceholderValue)? {
+        // Patterns: H:MM / HH:MM (Arabic or Myanmar digits), optional am/pm; or H am/pm / Ham/pm
+        guard i < chars.count else { return nil }
+
+        // H:MM[+am/pm]
+        if let colon = matchClockWithColon(chars, at: i) {
+            return colon
+        }
+        // H am / Hpm (no colon)
+        if let ampm = matchHourAmPm(chars, at: i) {
+            return ampm
+        }
+        return nil
+    }
+
+    private static func matchClockWithColon(_ chars: [Character], at i: Int) -> (Int, PlaceholderValue)? {
+        var j = i
+        guard let (hourLen, hourRaw) = takeDigitChunk(chars, at: j, maxDigits: 2) else { return nil }
+        j += hourLen
+        guard j < chars.count, chars[j] == ":" else { return nil }
+        j += 1
+        guard let (minLen, minRaw) = takeDigitChunk(chars, at: j, maxDigits: 2), minLen == 2 else { return nil }
+        j += minLen
+
+        let hourArabic = normalizeDigits(hourRaw)
+        let minArabic = normalizeDigits(minRaw)
+        guard let hour = Int(hourArabic), let minute = Int(minArabic),
+              hour >= 0, hour <= 23, minute >= 0, minute <= 59 else { return nil }
+
+        if let (ampmLen, isPM) = takeAmPm(chars, at: j) {
+            j += ampmLen
+            // Prefer twelve-hour lossless form when source had am/pm.
+            let normalizedHour: Int
+            if hour == 12 {
+                normalizedHour = isPM ? 12 : 0
+            } else if hour > 12 {
+                // Unusual "15:00 pm" — keep written 24h hour.
+                return (j - i, PlaceholderValue(kind: .time(hour: hour, minute: minute, style: .twentyFourHour)))
+            } else {
+                normalizedHour = isPM ? hour + 12 : hour
+            }
+            return (j - i, PlaceholderValue(kind: .time(
+                hour: normalizedHour,
+                minute: minute,
+                style: .twelveHour(isPM: isPM)
+            )))
+        }
+
+        // Bare clock without am/pm → keep as 24h display of the written numbers.
+        return (j - i, PlaceholderValue(kind: .time(hour: hour, minute: minute, style: .twentyFourHour)))
+    }
+
+    private static func matchHourAmPm(_ chars: [Character], at i: Int) -> (Int, PlaceholderValue)? {
+        guard let (hourLen, hourRaw) = takeDigitChunk(chars, at: i, maxDigits: 2) else { return nil }
+        var j = i + hourLen
+        guard let (ampmLen, isPM) = takeAmPm(chars, at: j) else { return nil }
+        j += ampmLen
+        let hourArabic = normalizeDigits(hourRaw)
+        guard let hour = Int(hourArabic), hour >= 1, hour <= 12 else { return nil }
+        let normalized = (hour == 12) ? (isPM ? 12 : 0) : (isPM ? hour + 12 : hour)
+        return (j - i, PlaceholderValue(kind: .time(hour: normalized, minute: 0, style: .twelveHour(isPM: isPM))))
+    }
+
+    private static func takeAmPm(_ chars: [Character], at i: Int) -> (Int, Bool)? {
+        var j = i
+        // optional space
+        var consumedSpace = 0
+        while j < chars.count, chars[j] == " " || chars[j] == "\u{00A0}" {
+            j += 1
+            consumedSpace += 1
+        }
+        guard j < chars.count else { return nil }
+        let rest = String(chars[j...]).lowercased()
+        if rest.hasPrefix("pm") {
+            let after = j + 2
+            if after < chars.count, chars[after].isLetter { return nil }
+            return (after - i, true)
+        }
+        if rest.hasPrefix("am") {
+            let after = j + 2
+            if after < chars.count, chars[after].isLetter { return nil }
+            return (after - i, false)
+        }
+        _ = consumedSpace
+        return nil
+    }
+
+    /// Digit run including common phone separators (hyphen, space, thin space). Currency symbols stay outside.
+    private static func matchDigitRun(_ chars: [Character], at i: Int) -> (Int, String)? {
+        guard i < chars.count, isDigit(chars[i]) else { return nil }
+        var j = i
+        var arabic = ""
+        var lastWasDigit = false
+        while j < chars.count {
+            let c = chars[j]
+            if isDigit(c) {
+                arabic.append(normalizeDigit(c))
+                lastWasDigit = true
+                j += 1
+                continue
+            }
+            // Separators only between digits (e.g. 09-123-4567)
+            if lastWasDigit, isDigitSeparator(c), j + 1 < chars.count, isDigit(chars[j + 1]) {
+                // Keep separator out of normalized id (digits only) but consume it.
+                j += 1
+                lastWasDigit = false
+                continue
+            }
+            break
+        }
+        guard !arabic.isEmpty else { return nil }
+        return (j - i, arabic)
+    }
+
+    private static func takeDigitChunk(_ chars: [Character], at i: Int, maxDigits: Int) -> (Int, String)? {
+        guard i < chars.count, isDigit(chars[i]) else { return nil }
+        var j = i
+        var raw = ""
+        while j < chars.count, isDigit(chars[j]), raw.count < maxDigits {
+            raw.append(chars[j])
+            j += 1
+        }
+        return (j - i, raw)
+    }
+
+    static func isDigit(_ c: Character) -> Bool {
+        guard let v = c.unicodeScalars.first?.value else { return false }
+        return (0x0030...0x0039).contains(v) || (0x1040...0x1049).contains(v)
+    }
+
+    private static func isDigitSeparator(_ c: Character) -> Bool {
+        c == "-" || c == " " || c == "\u{00A0}" || c == "\u{2009}" || c == "."
+    }
+
+    static func normalizeDigit(_ c: Character) -> Character {
+        guard let v = c.unicodeScalars.first?.value else { return c }
+        if (0x1040...0x1049).contains(v) {
+            let ascii = 0x0030 + (v - 0x1040)
+            return Character(UnicodeScalar(ascii)!)
+        }
+        return c
+    }
+
+    static func normalizeDigits(_ s: String) -> String {
+        String(s.map(normalizeDigit))
+    }
+
+    static func myanmarDigits(fromArabic s: String) -> String {
+        String(s.map { c in
+            guard let v = c.unicodeScalars.first?.value, (0x0030...0x0039).contains(v) else { return c }
+            return Character(UnicodeScalar(0x1040 + (v - 0x0030))!)
+        })
+    }
+
+    // MARK: - Language heuristic (hint only)
+
+    /// Prefer English target when source looks primarily Myanmar / Romanized Burmese.
+    static func prefersEnglishTarget(_ text: String) -> Bool {
+        let scalars = text.unicodeScalars
+        let myanmar = scalars.filter { (0x1000...0x109F).contains($0.value) }.count
+        if myanmar >= 2 { return true }
+        // Light Romanized Burmese cues (not authoritative).
+        let lower = text.lowercased()
+        let cues = ["lar", "kya", "nay", "bae", "par", "lay", "mald", "shin"]
+        let hits = cues.filter { lower.contains($0) }.count
+        let latinLetters = text.filter { $0.isLetter && $0.isASCII }.count
+        if hits >= 2 && myanmar == 0 && latinLetters > 0 { return true }
+        return false
+    }
+
+    // MARK: - Runtime duplicate collapse
+
+    /// Exact or trivial whitespace/punctuation-only difference.
+    static func areTriviallySame(_ a: String, _ b: String) -> Bool {
+        normalizeForDup(a) == normalizeForDup(b)
+    }
+
+    static func normalizeForDup(_ s: String) -> String {
+        let folded = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let stripped = folded.unicodeScalars.filter { scalar in
+            !CharacterSet.whitespacesAndNewlines.contains(scalar)
+                && !CharacterSet.punctuationCharacters.contains(scalar)
+        }
+        return String(String.UnicodeScalarView(stripped))
+    }
+}

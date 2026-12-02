@@ -2,8 +2,16 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 B=MBoard
-CORE=($B/Core/BurmeseComposition.swift $B/Core/Completions.swift $B/Core/KeyboardLayout.swift $B/Core/LearnedWords.swift $B/Core/TextReplacements.swift)
+CORE=($B/Core/BurmeseComposition.swift $B/Core/Completions.swift $B/Core/KeyboardLayout.swift $B/Core/LearnedWords.swift $B/Core/TextReplacements.swift $B/Core/RewriteMasking.swift $B/Core/RewriteConfig.swift $B/Core/RewriteResponse.swift)
 mkdir -p build/tests
+# Foundation-only rewrite suite (runs on Linux CI agents without AppKit)
+swiftc $B/Core/RewriteMasking.swift $B/Core/RewriteConfig.swift $B/Core/RewriteResponse.swift Tests/RewriteTests.swift -o build/tests/rewrite
+./build/tests/rewrite
+# Remaining suites need macOS frameworks (Carbon / AppKit)
+if [[ "$(uname -s)" != "Darwin" ]]; then
+  echo "Skipping AppKit/Carbon suites on $(uname -s) — rewrite suite passed"
+  exit 0
+fi
 swiftc -framework Carbon $B/PyidaungsuKeyMap.swift $CORE Tests/TypingTests.swift -o build/tests/typing
 swiftc -framework AppKit -framework CryptoKit $B/SmartSuggester.swift $B/AISuggester.swift $B/AIUserLearner.swift $B/UpdateChecker.swift $CORE Tests/SuggestionTests.swift -o build/tests/suggest
 swiftc -framework AppKit $B/SmartSuggester.swift $B/AISuggester.swift $B/AIUserLearner.swift $CORE Tests/LearningTests.swift -o build/tests/learning

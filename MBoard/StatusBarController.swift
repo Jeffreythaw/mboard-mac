@@ -20,6 +20,7 @@ final class StatusBarController: NSObject {
     var onOpenAIConfig: (() -> Void)?
     var onClearLearned: (() -> Void)?
     var onRefreshAIProfile: (() -> Void)?
+    var onRewrite: (() -> Void)?
 
     private var animationEnabled: Bool {
         if UserDefaults.standard.object(forKey: "mboardAnimationEnabled") == nil {
@@ -199,6 +200,15 @@ final class StatusBarController: NSObject {
         refreshItem.isEnabled = AIUserLearner.shared.isEnabled && !AIUserLearner.shared.isDistilling
         m.addItem(refreshItem)
 
+        let hotkeyGlyph = RewriteStore.shared.rewriteBinding().menuGlyph
+        let rewriteItem = NSMenuItem(
+            title: "AI Rewrite… (\(hotkeyGlyph))",
+            action: #selector(handleRewrite),
+            keyEquivalent: ""
+        )
+        rewriteItem.target = self
+        m.addItem(rewriteItem)
+
         let cfgItem = NSMenuItem(title: "Configure AI Key…", action: #selector(handleOpenAIConfig), keyEquivalent: "")
         cfgItem.target = self
         m.addItem(cfgItem)
@@ -280,6 +290,14 @@ final class StatusBarController: NSObject {
 
     @objc private func handleOpenAIConfig() {
         onOpenAIConfig?()
+    }
+
+    @objc private func handleRewrite() {
+        if !AISuggester.shared.isReady {
+            onOpenAIConfig?()
+            return
+        }
+        onRewrite?()
     }
 
     @objc private func handleToggleAnimation() {

@@ -1,0 +1,230 @@
+import Foundation
+
+/// Headless Foundation-only coverage for AI Rewrite MVP-0 masking / JSON / allowlist / hotkeys.
+@main struct RewriteTests {
+    static func main() {
+        var fails = 0
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+            if ok {
+                print("OK  \(name)")
+            } else {
+                fails += 1
+                print("FAIL \(name)\(detail.isEmpty ? "" : " — \(detail)")")
+            }
+        }
+
+        // --- Hotkey parse ---
+        do {
+            let b = RewriteHotkeyBinding.parse("ctrl+option+r")
+            check("hotkey ctrl", b.control)
+            check("hotkey option", b.option)
+            check("hotkey not shift", !b.shift)
+            check("hotkey key r", b.key == "r")
+            check("hotkey menu glyph", b.menuGlyph == "⌃⌥R", b.menuGlyph)
+            check(
+                "hotkey matches",
+                b.matches(flags: ["control", "option"], key: "r")
+            )
+            check(
+                "hotkey rejects missing option",
+                !b.matches(flags: ["control"], key: "r")
+            )
+        }
+
+        // --- Config decode / allowlist ---
+        do {
+            let cfg = RewriteConfig.shippedDefault
+            check("allow WhatsApp Desktop", cfg.isAllowed(bundleID: "net.whatsapp.WhatsApp"))
+            check("allow iMessage", cfg.isAllowed(bundleID: "com.apple.MobileSMS"))
+            check("allow Notes", cfg.isAllowed(bundleID: "com.apple.Notes"))
+            check("deny Mail", !cfg.isAllowed(bundleID: "com.apple.mail"))
+            check("Chrome is browser", cfg.isBrowser(bundleID: "com.google.Chrome"))
+            check("WhatsApp is Tier A", cfg.isTierA(bundleID: "net.whatsapp.WhatsApp"))
+            check("Chrome not Tier A", !cfg.isTierA(bundleID: "com.google.Chrome"))
+            check("max scalars 500", cfg.maxSourceScalars == 500)
+
+            guard let data = RewriteConfigLoader.encode(cfg),
+                  let round = RewriteConfigLoader.decode(data) else {
+                check("config round-trip encode/decode", false)
+                return
+            }
+            check("config round-trip allowlist size",
+                  round.allowedBundleIDs.count == cfg.allowedBundleIDs.count)
+        }
+
+        // --- Shipped JSON resource (repo path; cwd = repo root via run_tests.sh) ---
+        do {
+            let candidates = [
+                URL(fileURLWithPath: "MBoard/Resources/rewrite-config.json"),
+                URL(fileURLWithPath: #filePath)
+                    .deletingLastPathComponent()
+                    .deletingLastPathComponent()
+                    .appendingPathComponent("MBoard/Resources/rewrite-config.json"),
+            ]
+            let url = candidates.first { FileManager.default.fileExists(atPath: $0.path) }
+            if let url,
+               let data = try? Data(contentsOf: url),
+               let cfg = RewriteConfigLoader.decode(data) {
+                check("shipped json has WhatsApp", cfg.isAllowed(bundleID: "net.whatsapp.WhatsApp"))
+                check("shipped json has Safari browser", cfg.isBrowser(bundleID: "com.apple.Safari"))
+                check("shipped json no empty allowlist", !cfg.allowedBundleIDs.isEmpty)
+            } else {
+                check("shipped rewrite-config.json readable", false, candidates.map(\.path).joined(separator: " | "))
+            }
+        }
+
+        // --- Block gates ---
+        do {
+            check("block empty", RewriteMasking.blockReason(for: "  ") == .empty)
+            check("block @", RewriteMasking.blockReason(for: "hi @bob") == .handleOrURL)
+            check("block url", RewriteMasking.blockReason(for: "see https://x.test") == .handleOrURL)
+            check("block path", RewriteMasking.blockReason(for: "open /Users/me/secret") == .path)
+            let long = String(repeating: "ა", count: 501)
+            // Use Latin letters for portable scalar count
+            let longLatin = String(repeating: "a", count: 501)
+            check("block too long", RewriteMasking.blockReason(for: longLatin) == .tooLong)
+            _ = long
+            check("allow plain", RewriteMasking.blockReason(for: "sorry late meeting") == nil)
+        }
+
+        // --- Mask digits Arabic + Myanmar; times; day words kept ---
+        do {
+            let m1 = RewriteMasking.mask("call me at 09-123-4567 please")
+            check("mask phone has N1", m1.masked.contains("{N1}"), m1.masked)
+            check("mask phone normalized digits",
+                  {
+                      if case .digits(let d)? = m1.map["N1"]?.kind { return d == "091234567" }
+                      return false
+                  }(), "\(m1.map)")
+
+            let m2 = RewriteMasking.mask("တွေ့မယ် ၉:၀၀ မှာ")
+            check("mask myanmar time T1", m2.masked.contains("{T1}"), m2.masked)
+            check("day word မနက် not required here", !m2.masked.contains("{N"), m2.masked)
+
+            let m3 = RewriteMasking.mask("明天见 tomorrow at 9 pm with 2 people")
+            // "tomorrow" must not become a placeholder; 9 pm → T; 2 → N
+            check("keep tomorrow literal", m3.masked.contains("tomorrow"), m3.masked)
+            check("mask 9pm as time", m3.masked.contains("{T1}"), m3.masked)
+            check("mask count 2", m3.masked.contains("{N1}") || m3.masked.contains("{N"), m3.masked)
+
+            let m4 = RewriteMasking.mask("price is $42 only")
+            check("currency digit masked", m4.masked.contains("{N1}"), m4.masked)
+            check("currency symbol kept", m4.masked.contains("$"), m4.masked)
+
+            let m5 = RewriteMasking.mask("မင်္ဂလာပါ မနက်ဖြန် တွေ့မယ်")
+            check("do not invent placeholders for day phrase",
+                  RewriteMasking.placeholderCounts(in: m5.masked).isEmpty, m5.masked)
+        }
+
+        // --- Unmask format for EN (Arabic) ---
+        do {
+            let masked = RewriteMasking.mask("meet at ၂၁:၀၀ with ၃ people")
+            check("source has placeholders", !masked.map.isEmpty, masked.masked)
+            let model = masked.masked // model returns same placeholders
+            check("bidirectional pass identity",
+                  RewriteMasking.passesBidirectionalCheck(variant: model, sourceMasked: masked.masked))
+            let unmasked = RewriteMasking.unmask(model, map: masked.map, targetEnglish: true)
+            check("unmask to Arabic digits", unmasked?.contains("21:00") == true, unmasked ?? "nil")
+            check("unmask count Arabic", unmasked?.contains("3") == true, unmasked ?? "nil")
+            check("no leftover placeholders",
+                  unmasked?.range(of: #"\{[NT]\d+\}"#, options: .regularExpression) == nil,
+                  unmasked ?? "nil")
+        }
+
+        // --- Bidirectional reject invent / drop ---
+        do {
+            let source = "hi {N1} at {T1}"
+            check("reject dropped placeholder",
+                  !RewriteMasking.passesBidirectionalCheck(variant: "hi {N1}", sourceMasked: source))
+            check("reject invented placeholder",
+                  !RewriteMasking.passesBidirectionalCheck(variant: "hi {N1} at {T1} {N2}", sourceMasked: source))
+            check("accept matching",
+                  RewriteMasking.passesBidirectionalCheck(variant: "hello {N1} around {T1}", sourceMasked: source))
+        }
+
+        // --- Unmask leftover reject ---
+        do {
+            let map = ["N1": RewriteMasking.PlaceholderValue(kind: .digits(normalizedArabic: "2"))]
+            check("unmask leftover fails",
+                  RewriteMasking.unmask("see {N1} and {T9}", map: map, targetEnglish: true) == nil)
+        }
+
+        // --- JSON parse strict ---
+        do {
+            let ok = """
+            {"friendly":"See you tomorrow!","professional":"Looking forward to tomorrow.","brief":"Tomorrow?","source_lang":"my"}
+            """
+            let parsed = RewriteResponseParser.parse(ok)
+            check("parse 3 axes", parsed?.friendly == "See you tomorrow!")
+            check("parse source_lang", parsed?.sourceLang == "my")
+
+            check("reject missing axis",
+                  RewriteResponseParser.parse(
+                    #"{"friendly":"a","professional":"b","source_lang":"en"}"#
+                  ) == nil)
+            check("reject missing source_lang",
+                  RewriteResponseParser.parse(
+                    #"{"friendly":"a","professional":"b","brief":"c"}"#
+                  ) == nil)
+            check("reject garbage", RewriteResponseParser.parse("not json") == nil)
+            check("reject empty object", RewriteResponseParser.parse("{}") == nil)
+
+            // Embedded in prose
+            let wrapped = "Sure!\n{\"friendly\":\"A\",\"professional\":\"B\",\"brief\":\"C\",\"source_lang\":\"en\"}\n"
+            check("parse embedded object", RewriteResponseParser.parse(wrapped)?.brief == "C")
+        }
+
+        // --- Runtime dup collapse ---
+        do {
+            let dups = RewriteAxisVariants(
+                friendly: "See you!",
+                professional: "See you!",
+                brief: "See you!!",
+                sourceLang: "en"
+            )
+            let collapsed = RewriteResponseParser.collapseRuntimeDuplicates(dups)
+            check("runtime trivial dup collapsed", collapsed.count == 1, "\(collapsed.count)")
+
+            let distinct = RewriteAxisVariants(
+                friendly: "Hey, see you tomorrow :)",
+                professional: "I look forward to meeting tomorrow.",
+                brief: "Tomorrow?",
+                sourceLang: "en"
+            )
+            check("runtime keeps distinct",
+                  RewriteResponseParser.collapseRuntimeDuplicates(distinct).count == 3)
+        }
+
+        // --- Language heuristic ---
+        do {
+            check("MM prefers EN target",
+                  RewriteMasking.prefersEnglishTarget(" quant တွေ့မယ်"))
+            check("EN draft not forced",
+                  !RewriteMasking.prefersEnglishTarget("sorry I'm late for the meeting"))
+        }
+
+        // --- Counters numeric only ---
+        do {
+            RewriteCounters.resetAllForTesting()
+            RewriteCounters.increment(.rejectJSON)
+            RewriteCounters.increment(.rejectJSON)
+            check("counter increments", RewriteCounters.value(.rejectJSON) == 2)
+            RewriteCounters.resetAllForTesting()
+            check("counter reset", RewriteCounters.value(.rejectJSON) == 0)
+        }
+
+        // --- 9 pm lossless ---
+        do {
+            let m = RewriteMasking.mask("arrive 9pm")
+            guard let t = m.map["T1"] else {
+                check("9pm masked as T1", false, m.masked)
+                return
+            }
+            let rendered = RewriteMasking.render(t, targetEnglish: true)
+            check("9pm renders with pm", rendered.lowercased().contains("pm"), rendered)
+        }
+
+        precondition(fails == 0, "\(fails) rewrite test(s) failed")
+        print("All rewrite tests passed")
+    }
+}

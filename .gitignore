@@ -10,3 +10,4 @@ ai-config.json
 **/ai-config.json
 ai-learned-phrases.json
 **/ai-learned-phrases.json
+# rewrite-config.json shipped defaults in MBoard/Resources/ are intentional (no API keys)
