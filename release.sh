@@ -13,6 +13,7 @@ VERSION="${TAG#v}"
 APP="build/Build/Products/Release/MBoard.app"
 ZIP="build/MBoard-${TAG}.zip"
 SHA="${ZIP}.sha256"
+PKG="build/MBoard-${TAG}.pkg"
 
 echo "Building MBoard.app ${TAG} (Release)..."
 if [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
@@ -40,19 +41,20 @@ fi
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "$APP/Contents/Info.plist"
 codesign --force --deep --sign - "$APP"
 
-rm -f "$ZIP" "$SHA"
+rm -f "$ZIP" "$SHA" "$PKG"
 ditto -c -k --keepParent "$APP" "$ZIP"
 (cd build && shasum -a 256 "MBoard-${TAG}.zip" > "MBoard-${TAG}.zip.sha256")
+zsh ./scripts/build-pkg.sh "$TAG" "$APP"
 
 echo "SHA-256:"
 cat "$SHA"
 
 if gh release view "$TAG" >/dev/null 2>&1; then
     echo "Uploading assets to existing release ${TAG}..."
-    gh release upload "$TAG" "$ZIP" "$SHA" --clobber
+    gh release upload "$TAG" "$PKG" "$ZIP" "$SHA" --clobber
 else
     echo "Publishing GitHub Release ${TAG}..."
-    gh release create "$TAG" "$ZIP" "$SHA" --title "MBoard ${TAG}" --generate-notes
+    gh release create "$TAG" "$PKG" "$ZIP" "$SHA" --title "MBoard ${TAG}" --generate-notes
 fi
 
-echo "Done! Published ${TAG} with verified SHA-256."
+echo "Done! Published ${TAG} (.pkg installer + .zip + .sha256)."
