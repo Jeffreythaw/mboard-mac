@@ -70,6 +70,7 @@ import Carbon
 import Foundation
 let appURL = URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL
 _ = TISRegisterInputSource(appURL)
+var burmeseMode: TISInputSource?
 for id in [
     "com.eimg.inputmethod.MBoard",
     "com.eimg.inputmethod.MBoard.Burmese",
@@ -79,8 +80,11 @@ for id in [
     if let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
        let src = list.first {
         _ = TISEnableInputSource(src)
+        if id.hasSuffix(".Burmese") { burmeseMode = src }
     }
 }
+// Select the mode (not the parent) so TextInputMenuAgent shows M/E mode icons.
+if let burmeseMode { _ = TISSelectInputSource(burmeseMode) }
 let textInput = UserDefaults(suiteName: "com.apple.menuextra.textinput") ?? .standard
 textInput.set(false, forKey: "ModeNameVisible")
 textInput.synchronize()

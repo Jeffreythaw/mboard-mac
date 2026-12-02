@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Colourful animated keyboard icon** — menu bar keyboard now animates in colour: MM uses the Myanmar-flag stripes (yellow / green / red), EN uses blue / cyan / violet. Pressed keys glow, the previous key leaves a fading trail spark, 8-phase cycle. Light/dark menu bar aware. Inactive state, **Colorful Keyboard Icon** menu toggle off, and *Differentiate Without Colour* fall back to the classic monochrome template; *Reduce Motion* stops the animation.
+- **System Input menu M ↔ E fix** — ⇧Space / Activate now `TISSelectInputSource` the `.Burmese` / `.English` *mode* (not the parent IM). `selectMode` alone left CURRENT on the parent, so TextInputMenuAgent stayed stuck on the M fallback icon.
+
 ## 0.2.2
 
 - **AI Rewrite MVP** — hotkey (default ⌃⌥R), three tones (Friendly / Professional / Brief), masking, host allowlist, Tier A + Tier B paths

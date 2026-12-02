@@ -53,15 +53,23 @@ let ids = [
     "com.eimg.inputmethod.MBoard.Burmese",
     "com.eimg.inputmethod.MBoard.English",
 ]
+var burmeseMode: TISInputSource?
 for id in ids {
     let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
     if let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
        let source = list.first {
         let st = TISEnableInputSource(source)
         print("TISEnableInputSource(\(id)) status: \(st)")
+        if id.hasSuffix(".Burmese") { burmeseMode = source }
     } else {
         print("TISEnableInputSource(\(id)) — source not found yet")
     }
+}
+
+// Select a *mode*, not the parent — parent selection leaves TextInputMenuAgent on the M fallback.
+if let burmeseMode {
+    let st = TISSelectInputSource(burmeseMode)
+    print("TISSelectInputSource(Burmese) status: \(st)")
 }
 
 // Prefer icon-only system Input menu (mode icons M/E); hide source name text.
