@@ -40,9 +40,10 @@ final class StatusBarController: NSObject {
         guard statusItem == nil else { return }
         frames = (0..<6).map { Self.makeTypingKeyboardFrame(phase: $0) }
 
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.imagePosition = .imageLeft
-        item.button?.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        // Icon-only menubar item (standard macOS pattern). Language / Off / update
+        // state stays in the tooltip and menu — not as a title string beside the icon.
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.imagePosition = .imageOnly
         statusItem = item
 
         updateAppearance()
@@ -120,24 +121,19 @@ final class StatusBarController: NSObject {
         if frames.indices.contains(frameIndex) {
             button.image = frames[frameIndex]
         }
-        let hasUpdate = UpdateChecker.shared.availableUpdate != nil
-        let dot = hasUpdate ? "•" : ""
+        button.title = ""
         button.appearsDisabled = !isActiveInputSource
         if isActiveInputSource {
             let lang = currentLanguage == .burmese ? "MM" : "EN"
-            button.title = " \(lang)\(dot)"
             if let upd = UpdateChecker.shared.availableUpdate {
                 button.toolTip = "MBoard (\(lang)) — Update v\(upd.version) available!"
             } else {
                 button.toolTip = "MBoard (\(lang)) — ⇧Space to switch"
             }
+        } else if let upd = UpdateChecker.shared.availableUpdate {
+            button.toolTip = "MBoard is inactive — Update v\(upd.version) available!"
         } else {
-            button.title = " Off\(dot)"
-            if let upd = UpdateChecker.shared.availableUpdate {
-                button.toolTip = "MBoard is inactive — Update v\(upd.version) available!"
-            } else {
-                button.toolTip = "MBoard is inactive (macOS is on another input source). Press 🌐 or select MBoard."
-            }
+            button.toolTip = "MBoard is inactive (macOS is on another input source). Press 🌐 or select MBoard."
         }
     }
 
