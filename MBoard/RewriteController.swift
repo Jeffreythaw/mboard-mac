@@ -91,6 +91,14 @@ final class RewriteController {
             return
         }
 
+        // Tier A hosts (WhatsApp Desktop / Messages / Notes): never degrade to clipboard
+        // guidance when the compose field is empty or unreadable — that looks like a hang
+        // after the first successful rewrite (caret collapsed + IME buffer cleared).
+        if cfg.isTierA(bundleID: bundleID) {
+            present([.rewriteError("Select draft text, then retry")], caret)
+            return
+        }
+
         // Tier B clipboard path (browsers / opaque compose).
         beginTierB(bundleID: bundleID, present: present, caret: caret)
     }
@@ -268,16 +276,27 @@ final class RewriteController {
             styleContext: styleContext,
             maxTokens: cfg.maxTokens,
             timeout: cfg.requestTimeoutSeconds
-        ) { [weak self] parsed in
+        ) { [weak self] result in
             guard let self else { return }
             guard case .pending(let snap, let maskResult) = self.phase else { return }
-            guard let parsed else {
+            let parsed: RewriteAxisVariants
+            switch result {
+            case .failure(let failure):
                 RewriteCounters.increment(.rejectJSON)
                 self.phase = .idle
                 self.restorePasteboard(self.pendingSavedClipboard)
                 self.pendingSavedClipboard = nil
-                present([.rewriteError("Rewrite failed — try again")], caret)
+                switch failure {
+                case .cancelled:
+                    return
+                case .disabledOrMissingKey, .keyRejected:
+                    present([.rewriteError(failure.toastMessage, actionID: "configure")], caret)
+                case .network, .httpStatus, .modelUnavailable, .badResponse:
+                    present([.rewriteError(failure.toastMessage)], caret)
+                }
                 return
+            case .success(let value):
+                parsed = value
             }
 
             let collapsed = RewriteResponseParser.collapseRuntimeDuplicates(parsed)
@@ -431,15 +450,45 @@ final class RewriteController {
             )
         }
 
-        // Tier A hosts: try expanding caret to a short attributed read when documentLength works.
+        // 3) Tier A hosts: caret-only after a prior replace — selection collapses and the
+        // IME buffer was cleared on accept. Read the compose field via documentLength.
         if cfg.isTierA(bundleID: bundleID),
            sel.location != NSNotFound,
-           sel.length == 0 {
-            // No selection and empty IME buffer — cannot invent a draft.
-            return nil
+           let snap = snapshotTierADocument(client: client, bundleID: bundleID, caret: sel) {
+            return snap
         }
 
         return nil
+    }
+
+    /// Full-field / caret-window snapshot for Tier A hosts when there is no selection
+    /// and no IME-owned buffer. Returns nil when the host lies about length or is opaque.
+    func snapshotTierADocument(
+        client: IMKTextInput & NSObjectProtocol,
+        bundleID: String,
+        caret: NSRange
+    ) -> RewriteSnapshot? {
+        let docLen = Int(client.length())
+        guard docLen > 0 else { return nil }
+
+        let cfg = RewriteStore.shared.config
+        let range = RewriteDocumentSnapshot.range(
+            documentLength: docLen,
+            caretLocation: Int(caret.location),
+            maxScalars: cfg.maxSourceScalars
+        )
+        guard range.length > 0,
+              let text = readSubstring(client: client, range: range) else {
+            return nil
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return RewriteSnapshot(
+            text: text,
+            source: .selection,
+            replacementRange: range,
+            bundleID: bundleID
+        )
     }
 
     private func readSubstring(client: IMKTextInput & NSObjectProtocol, range: NSRange) -> String? {

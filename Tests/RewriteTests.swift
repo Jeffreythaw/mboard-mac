@@ -234,6 +234,30 @@ import Foundation
             check("9pm renders with pm", rendered.lowercased().contains("pm"), rendered)
         }
 
+        // --- Tier A caret-only document snapshot ranges ---
+        do {
+            let short = RewriteDocumentSnapshot.range(
+                documentLength: 42,
+                caretLocation: 42,
+                maxScalars: 500
+            )
+            check("short field is full doc", short.location == 0 && short.length == 42)
+
+            let long = RewriteDocumentSnapshot.range(
+                documentLength: 1200,
+                caretLocation: 1100,
+                maxScalars: 500
+            )
+            check("long field windows to caret", long.location == 600 && long.length == 500)
+
+            let empty = RewriteDocumentSnapshot.range(
+                documentLength: 0,
+                caretLocation: 0,
+                maxScalars: 500
+            )
+            check("empty doc is empty range", empty.length == 0)
+        }
+
         precondition(fails == 0, "\(fails) rewrite test(s) failed")
         print("All rewrite tests passed")
     }
