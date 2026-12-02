@@ -36,3 +36,4 @@ Ko Jeffrey wants a macOS Burmese input method (InputMethodKit) to replace KeyMag
 
 ## Updates
 - **2 Dec 2026**: Option (b) chosen — dead multi-mode code (`englishModeID`, `burmeseModeID`, `setValue(forTag:)`) removed; single-mode (`com.eimg.inputmethod.MBoard`) + in-app `Shift+Space` toggle kept.
+- **2 Dec 2026 (later)**: Restored real TSM modes for **system Input menu icons only** — `ComponentInputModeDict` + `MBoardMY.tiff` (M) / `MBoardEN.tiff` (E); in-app language still toggled via ⇧Space, which now also `selectMode`s so the menu icon flips. `ModeNameVisible` forced off on install.
