@@ -24,7 +24,8 @@ A native macOS Burmese (Myanmar Unicode) & English Input Method (`InputMethodKit
   - Burmese conversational phrases, learned words, bigrams, and 41k-word dictionary ranking.
   - English completions via macOS `NSSpellChecker`, typo/contraction fixes, built-in everyday & engineering vocabulary, and next-word phrase continuations.
   - Candidate navigation: `Tab` accepts first/highlighted suggestion, `↑` / `↓` + `Enter` selects, `Esc` dismisses.
-- **Optional AI Smart Suggestions (`✦`)**: Supports Gemini or OpenAI-compatible endpoints via `~/Library/Application Support/MBoard/ai-config.json` (with privacy guard skipping digits, `@`, and URLs).
+- **Optional AI Smart Suggestions (`✦`)**: Supports Gemini or OpenAI-compatible endpoints via `~/Library/Application Support/MBoard/ai-config.json` (with privacy guard skipping digits, `@`, and URLs). Keep your API key only in that local file (mode `0600`); never commit it.
+- **Optional AI Personal Learning (opt-in, off by default)**: When enabled from the menu bar, MBoard may periodically send privacy-filtered frequent words to your configured AI provider to distill offline personal phrases. Letter-only names can still be included by design; disable the toggle or use **Clear Learned Words** to stop.
 - **Menu Bar Status Indicator**: Animated typing keyboard icon showing `MM`, `EN`, or dimmed `Off` when macOS is on another input source.
 
 ## Build & Install

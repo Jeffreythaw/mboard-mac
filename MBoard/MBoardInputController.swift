@@ -286,10 +286,12 @@ final class MBoardInputController: IMKInputController {
                 CandidatesPanel.shared.show(base, near: caret, preserveSelection: true)
             }
 
+            let enStyle = AIUserLearner.shared.styleContext(for: .english, topLearned: ranking.words)
             AISuggester.shared.requestCompletions(
                 prefix: snapshotWord,
                 previousWord: prevWord,
-                language: .english
+                language: .english,
+                userStyleContext: enStyle
             ) { [weak self, weak lastClient] aiItems in
                 guard let self, let activeClient = lastClient,
                       SmartSuggester.englishRankingStillValid(
@@ -541,6 +543,24 @@ final class MBoardInputController: IMKInputController {
         sb.onToggleAI = { [weak self] in self?.toggleAISuggestions(nil) }
         sb.onOpenAIConfig = { [weak self] in self?.openAIConfig(nil) }
         sb.onClearLearned = { [weak self] in self?.clearLearnedWords(nil) }
+        sb.onRefreshAIProfile = { [weak self] in self?.refreshAIProfileNow() }
+    }
+
+    private func refreshAIProfileNow() {
+        // Defense in depth: never gather/upload vocab when Personal Learning is off.
+        guard AIUserLearner.shared.isEnabled else { return }
+        Task { @MainActor in
+            guard AIUserLearner.shared.isEnabled else { return }
+            async let my = LearnedWordStore.shared.ranked(for: .burmese)
+            async let en = LearnedWordStore.shared.ranked(for: .english)
+            let (myWords, enWords) = await (my, en)
+            AIUserLearner.shared.distillProfile(
+                learnedBurmese: myWords,
+                learnedEnglish: enWords,
+                bigrams: SmartSuggester.shared.currentBigramsSnapshot(),
+                userInitiated: true
+            )
+        }
     }
 
     @objc private func openAIConfig(_ sender: Any?) {
@@ -551,6 +571,7 @@ final class MBoardInputController: IMKInputController {
     @objc private func clearLearnedWords(_ sender: Any?) {
         LearnedWordStore.shared.clear()
         SmartSuggester.shared.clearBigrams()
+        AIUserLearner.shared.clearProfile()
         learnedBurmese = []
         learnedEnglish = []
         learnedEnglishCase = [:]
@@ -671,10 +692,12 @@ final class MBoardInputController: IMKInputController {
                 CandidatesPanel.shared.show(base, near: updatedCaret, preserveSelection: true)
             }
 
+            let mmStyle = AIUserLearner.shared.styleContext(for: .burmese, topLearned: ranking.words)
             AISuggester.shared.requestCompletions(
                 prefix: snapshotBefore,
                 previousWord: prevWord,
-                language: .burmese
+                language: .burmese,
+                userStyleContext: mmStyle
             ) { [weak self, weak lastClient] aiItems in
                 guard let self, let activeClient = lastClient,
                       self.activeLanguage == .burmese,
@@ -708,6 +731,11 @@ final class MBoardInputController: IMKInputController {
     private func rememberCompletedWord(_ word: String) {
         antecedentCompletedWord = previousCompletedWord
         previousCompletedWord = word
+        AIUserLearner.shared.noteCommittedWord(
+            learnedBurmese: learnedBurmese,
+            learnedEnglish: learnedEnglish,
+            bigrams: SmartSuggester.shared.currentBigramsSnapshot()
+        )
     }
 
     private static func mergeWithAI(base: [Completion], ai: [Completion], limit: Int) -> [Completion] {

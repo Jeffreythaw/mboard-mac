@@ -309,6 +309,10 @@ final class SmartSuggester {
         scheduleSaveBigrams()
     }
 
+    func currentBigramsSnapshot() -> [String: [String: Int]] {
+        bigrams
+    }
+
     func clearBigrams() {
         pendingSaveTask?.cancel()
         pendingSaveTask = nil
@@ -346,6 +350,14 @@ final class SmartSuggester {
             let sorted = learnedMap.sorted { $0.value > $1.value }.map(\.key)
             for w in sorted where out.count < limit && seen.insert(Completions.key(w)).inserted {
                 out.append(Completion(title: w, suffix: w, learned: true))
+            }
+        }
+
+        // Offline AI-distilled personal next-word continuations (0ms)
+        if AIUserLearner.shared.hasProfileData {
+            for item in AIUserLearner.shared.nextWordMatches(after: key, language: language, limit: limit)
+                where out.count < limit && seen.insert(Completions.key(item.title)).inserted {
+                out.append(item)
             }
         }
 
@@ -412,6 +424,14 @@ final class SmartSuggester {
             let rankedNext = nextMap.sorted { $0.value > $1.value }.map(\.key)
             for candidate in rankedNext where results.count < limit {
                 appendLearnedPrefix(candidate)
+            }
+        }
+
+        // 2b. Offline AI-distilled personal Burmese phrases (0ms).
+        if AIUserLearner.shared.hasProfileData {
+            for item in AIUserLearner.shared.prefixMatches(for: before, language: .burmese, limit: 2)
+                where results.count < limit && seen.insert(item.title).inserted {
+                results.append(item)
             }
         }
 
@@ -492,6 +512,14 @@ final class SmartSuggester {
             let rankedNext = nextMap.sorted { $0.value > $1.value }.map(\.key)
             for candidate in rankedNext where results.count < limit {
                 appendLearnedPrefix(candidate)
+            }
+        }
+
+        // 2b. Offline AI-distilled personal English phrases (0ms).
+        if AIUserLearner.shared.hasProfileData {
+            for item in AIUserLearner.shared.prefixMatches(for: wordPrefix, language: .english, limit: 2)
+                where results.count < limit && seen.insert(item.title.lowercased()).inserted {
+                results.append(item)
             }
         }
 
