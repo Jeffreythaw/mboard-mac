@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 
 TAG="${1:-}"
 if [ -z "$TAG" ]; then
-    echo "Usage: zsh ./release.sh v0.2.1"
+    echo "Usage: zsh ./release.sh v0.2.2"
     exit 1
 fi
 VERSION="${TAG#v}"
