@@ -19,6 +19,7 @@ final class StatusBarController: NSObject {
     var onToggleAI: (() -> Void)?
     var onOpenAIConfig: (() -> Void)?
     var onClearLearned: (() -> Void)?
+    var onRefreshAIProfile: (() -> Void)?
 
     private var animationEnabled: Bool {
         if UserDefaults.standard.object(forKey: "mboardAnimationEnabled") == nil {
@@ -52,6 +53,10 @@ final class StatusBarController: NSObject {
             self?.rebuildMenu()
         }
         UpdateChecker.shared.startPeriodicChecks()
+
+        AIUserLearner.shared.onStateChanged = { [weak self] in
+            self?.rebuildMenu()
+        }
     }
 
     func setActiveInputSource(_ active: Bool) {
@@ -175,6 +180,19 @@ final class StatusBarController: NSObject {
         aiItem.state = AISuggester.shared.isReady ? .on : .off
         m.addItem(aiItem)
 
+        let aiLearnItem = NSMenuItem(title: "AI Personal Learning", action: #selector(handleToggleAILearning), keyEquivalent: "")
+        aiLearnItem.target = self
+        aiLearnItem.state = AIUserLearner.shared.isEnabled ? .on : .off
+        m.addItem(aiLearnItem)
+
+        let refreshTitle = AIUserLearner.shared.isDistilling
+            ? "Learning Your Style…"
+            : "Refresh AI Style Profile Now"
+        let refreshItem = NSMenuItem(title: refreshTitle, action: #selector(handleRefreshAIProfile), keyEquivalent: "")
+        refreshItem.target = self
+        refreshItem.isEnabled = !AIUserLearner.shared.isDistilling
+        m.addItem(refreshItem)
+
         let cfgItem = NSMenuItem(title: "Configure AI Key…", action: #selector(handleOpenAIConfig), keyEquivalent: "")
         cfgItem.target = self
         m.addItem(cfgItem)
@@ -239,6 +257,14 @@ final class StatusBarController: NSObject {
     @objc private func handleToggleAI() {
         onToggleAI?()
         rebuildMenu()
+    }
+
+    @objc private func handleToggleAILearning() {
+        AIUserLearner.shared.isEnabled.toggle()
+    }
+
+    @objc private func handleRefreshAIProfile() {
+        onRefreshAIProfile?()
     }
 
     @objc private func handleOpenAIConfig() {
