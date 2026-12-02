@@ -55,7 +55,9 @@ final class MBoardInputController: IMKInputController {
         // PR #17's activate→TISSelect(activeLanguage) fought the user's choice and
         // made Myanmar unreachable once StatusBar still held .english (parent IM is
         // non-selectable; only .Burmese / .English modes can become CURRENT).
-        if let mode = currentSelectedModeID(), let lang = language(forModeID: mode) {
+        // When CURRENT is the parent, prefer HIToolbox's selected Input Mode so we
+        // do not treat parent-as-Burmese and fight an English mode selection.
+        if let mode = resolvedInputModeID(), let lang = language(forModeID: mode) {
             StatusBarController.shared.setLanguage(lang)
         } else {
             StatusBarController.shared.setLanguage(activeLanguage)
@@ -620,9 +622,11 @@ final class MBoardInputController: IMKInputController {
         if mode == Self.englishModeID || mode.hasSuffix(".English") {
             return .english
         }
-        if mode == Self.burmeseModeID || mode.hasSuffix(".Burmese") || mode == "com.eimg.inputmethod.MBoard" {
+        if mode == Self.burmeseModeID || mode.hasSuffix(".Burmese") {
             return .burmese
         }
+        // Parent IM id is not a language signal — CURRENT often sticks on the parent
+        // while HIToolbox's selected Input Mode is English/Burmese.
         return nil
     }
 
@@ -632,17 +636,29 @@ final class MBoardInputController: IMKInputController {
     /// Parent `…MBoard` is `TISTypeKeyboardInputMethodModeEnabled` and
     /// `selectable=false` (`TISSelect` → -50). Only `.Burmese` / `.English` modes
     /// can become CURRENT. `selectMode` alone is not enough for TextInputMenuAgent;
-    /// `TISSelectInputSource` on the mode is. Skip TIS when already on that mode so
-    /// we do not re-enter activate and fight ourselves.
+    /// `TISSelectInputSource` on the mode is, plus a soft menu-icon refresh when the
+    /// select-only path leaves the glyph stale (see `StatusBarController.selectInputSource`).
     ///
     /// Selection must not re-`TISEnable` already-enabled sources — that opens
     /// Keyboard Settings + the Allow sheet and can drop CURRENT onto U.S. ABC.
     private func selectSystemInputMode(for language: Language, client: IMKTextInput & NSObjectProtocol) {
         let id = modeID(for: language)
-        if currentSelectedModeID() != id {
-            StatusBarController.selectInputSource(id: id)
-        }
+        // Always TISSelect on intentional switch so CURRENT + menu icon stay in sync
+        // even when HIToolbox already lists this Input Mode but CURRENT is the parent.
+        StatusBarController.selectInputSource(id: id)
         client.selectMode(id)
+    }
+
+    /// Prefer a real `.Burmese` / `.English` mode id (TIS CURRENT, else HIToolbox).
+    private func resolvedInputModeID() -> String? {
+        if let cur = currentSelectedModeID(),
+           cur == Self.burmeseModeID || cur == Self.englishModeID {
+            return cur
+        }
+        if let fromPrefs = selectedMBoardModeFromHIToolbox() {
+            return fromPrefs
+        }
+        return currentSelectedModeID()
     }
 
     /// TIS CURRENT keyboard source id (mode or layout), if any.
@@ -652,6 +668,22 @@ final class MBoardInputController: IMKInputController {
             return nil
         }
         return Unmanaged<AnyObject>.fromOpaque(raw).takeUnretainedValue() as? String
+    }
+
+    /// HIToolbox `AppleSelectedInputSources` Input Mode for MBoard, when present.
+    private func selectedMBoardModeFromHIToolbox() -> String? {
+        guard let domain = UserDefaults.standard.persistentDomain(forName: "com.apple.HIToolbox"),
+              let selected = domain["AppleSelectedInputSources"] as? [[String: Any]] else {
+            return nil
+        }
+        for src in selected {
+            guard let mode = src["Input Mode"] as? String,
+                  mode == Self.burmeseModeID || mode == Self.englishModeID else {
+                continue
+            }
+            return mode
+        }
+        return nil
     }
 
     private func applySystemInputMode(_ mode: String, client: (IMKTextInput & NSObjectProtocol)?) {

@@ -138,16 +138,31 @@ final class StatusBarController: NSObject {
     /// “Allow MBoard to enable MBoard?” sheet (⇧Space MM→EN regression after PR #18).
     /// That dialog also leaves CURRENT on U.S. ABC, so returning to Myanmar needs a
     /// menubar click. Install scripts still do the one-time Enable; the hot path must not.
+    ///
+    /// After select-only (no Enable), TextInputMenuAgent often keeps the previous M/E
+    /// glyph even when TIS CURRENT is already the new mode. Posting
+    /// `AppleSelectedInputSourcesChangedNotification` refreshes the menu icon without
+    /// `killall TextInputMenuAgent`. When CURRENT sticks on the parent IM, bounce via
+    /// the other MBoard mode then re-select (still no Enable).
     static func selectInputSource(id: String) {
         // Hold the parent enabled if a mode somehow dropped out — but only when disabled.
         if id.hasSuffix(".Burmese") || id.hasSuffix(".English") {
             enableInputSourceIfNeeded(id: "com.eimg.inputmethod.MBoard")
         }
         enableInputSourceIfNeeded(id: id)
-        let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
-        if let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
-           let src = list.first {
-            _ = TISSelectInputSource(src)
+        guard tisSelect(id: id) else { return }
+
+        if currentKeyboardSourceID() != id,
+           id.hasSuffix(".Burmese") || id.hasSuffix(".English") {
+            let other = id.hasSuffix(".English")
+                ? "com.eimg.inputmethod.MBoard.Burmese"
+                : "com.eimg.inputmethod.MBoard.English"
+            _ = tisSelect(id: other)
+            _ = tisSelect(id: id)
+        }
+
+        if currentKeyboardSourceID() == id {
+            notifyInputSourceMenuIconChanged()
         }
     }
 
@@ -162,6 +177,33 @@ final class StatusBarController: NSObject {
             if CFBooleanGetValue(cfBool) { return }
         }
         _ = TISEnableInputSource(src)
+    }
+
+    @discardableResult
+    private static func tisSelect(id: String) -> Bool {
+        let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
+        guard let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
+              let src = list.first else { return false }
+        return TISSelectInputSource(src) == noErr
+    }
+
+    private static func currentKeyboardSourceID() -> String? {
+        guard let cur = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+              let raw = TISGetInputSourceProperty(cur, kTISPropertyInputSourceID) else {
+            return nil
+        }
+        return Unmanaged<AnyObject>.fromOpaque(raw).takeUnretainedValue() as? String
+    }
+
+    /// Soft-refresh TextInputMenuAgent’s M↔E glyph after a mode select-only path.
+    private static func notifyInputSourceMenuIconChanged() {
+        let center = DistributedNotificationCenter.default()
+        center.postNotificationName(
+            NSNotification.Name("AppleSelectedInputSourcesChangedNotification"),
+            object: nil,
+            userInfo: nil,
+            deliverImmediately: true
+        )
     }
 
     private func restartTimer() {
