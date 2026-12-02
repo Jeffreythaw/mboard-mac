@@ -22,6 +22,7 @@ final class UpdateChecker {
     static let repoSlug = "Jeffreythaw/mboard-mac"
     private static let latestReleaseAPI = URL(string: "https://api.github.com/repos/\(repoSlug)/releases/latest")!
     private static let autoCheckPrefKey = "autoUpdateChecksEnabled"
+    private static let lastNotifiedVersionKey = "lastNotifiedUpdateVersion"
 
     private(set) var availableUpdate: ReleaseInfo?
     private(set) var isChecking = false
@@ -114,6 +115,8 @@ final class UpdateChecker {
                     self.onStateChanged?()
                     if userInitiated {
                         self.promptAndInstall(release)
+                    } else {
+                        self.notifyUpdateAvailableIfNeeded(release)
                     }
                 } else {
                     self.availableUpdate = nil
@@ -491,6 +494,19 @@ final class UpdateChecker {
             }
         }
         return nil
+    }
+
+    private func notifyUpdateAvailableIfNeeded(_ release: ReleaseInfo) {
+        let lastNotified = UserDefaults.standard.string(forKey: Self.lastNotifiedVersionKey)
+        guard lastNotified != release.version else { return }
+        UserDefaults.standard.set(release.version, forKey: Self.lastNotifiedVersionKey)
+
+        let safeVersion = release.version.replacingOccurrences(of: "\"", with: "")
+        let script = "display notification \"MBoard v\(safeVersion) is available. Open the MBoard menu to Download & Install.\" with title \"MBoard Update Available\""
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        proc.arguments = ["-e", script]
+        try? proc.run()
     }
 
     private func showInfoAlert(title: String, message: String) {
