@@ -46,6 +46,12 @@ final class StatusBarController: NSObject {
         updateAppearance()
         rebuildMenu()
         restartTimer()
+
+        UpdateChecker.shared.onStateChanged = { [weak self] in
+            self?.updateAppearance()
+            self?.rebuildMenu()
+        }
+        UpdateChecker.shared.startPeriodicChecks()
     }
 
     func setActiveInputSource(_ active: Bool) {
@@ -108,18 +114,40 @@ final class StatusBarController: NSObject {
         if frames.indices.contains(frameIndex) {
             button.image = frames[frameIndex]
         }
+        let hasUpdate = UpdateChecker.shared.availableUpdate != nil
+        let dot = hasUpdate ? "•" : ""
         button.appearsDisabled = !isActiveInputSource
         if isActiveInputSource {
-            button.title = currentLanguage == .burmese ? " MM" : " EN"
-            button.toolTip = "MBoard (\(currentLanguage == .burmese ? "MM" : "EN")) — ⇧Space to switch"
+            let lang = currentLanguage == .burmese ? "MM" : "EN"
+            button.title = " \(lang)\(dot)"
+            if let upd = UpdateChecker.shared.availableUpdate {
+                button.toolTip = "MBoard (\(lang)) — Update v\(upd.version) available!"
+            } else {
+                button.toolTip = "MBoard (\(lang)) — ⇧Space to switch"
+            }
         } else {
-            button.title = " Off"
-            button.toolTip = "MBoard is inactive (macOS is on another input source). Press 🌐 or select MBoard."
+            button.title = " Off\(dot)"
+            if let upd = UpdateChecker.shared.availableUpdate {
+                button.toolTip = "MBoard is inactive — Update v\(upd.version) available!"
+            } else {
+                button.toolTip = "MBoard is inactive (macOS is on another input source). Press 🌐 or select MBoard."
+            }
         }
     }
 
     private func rebuildMenu() {
         let m = NSMenu(title: "MBoard")
+
+        if let upd = UpdateChecker.shared.availableUpdate {
+            let title = UpdateChecker.shared.isInstalling
+                ? "Installing v\(upd.version)…"
+                : "⬆ Update Available: v\(upd.version) — Download & Install…"
+            let updItem = NSMenuItem(title: title, action: #selector(handleInstallUpdate), keyEquivalent: "")
+            updItem.target = self
+            updItem.isEnabled = !UpdateChecker.shared.isInstalling
+            m.addItem(updItem)
+            m.addItem(.separator())
+        }
 
         if !isActiveInputSource {
             let actItem = NSMenuItem(title: "Activate MBoard Input Source", action: #selector(handleActivateMBoard), keyEquivalent: "")
@@ -162,7 +190,34 @@ final class StatusBarController: NSObject {
         clearItem.target = self
         m.addItem(clearItem)
 
+        m.addItem(.separator())
+
+        let checkTitle = UpdateChecker.shared.isChecking
+            ? "Checking for Updates…"
+            : "Check for Updates… (v\(UpdateChecker.shared.currentVersion))"
+        let checkItem = NSMenuItem(title: checkTitle, action: #selector(handleCheckForUpdates), keyEquivalent: "")
+        checkItem.target = self
+        checkItem.isEnabled = !UpdateChecker.shared.isChecking && !UpdateChecker.shared.isInstalling
+        m.addItem(checkItem)
+
+        let autoItem = NSMenuItem(title: "Automatic Update Checks", action: #selector(handleToggleAutoCheck), keyEquivalent: "")
+        autoItem.target = self
+        autoItem.state = UpdateChecker.shared.autoCheckEnabled ? .on : .off
+        m.addItem(autoItem)
+
         statusItem?.menu = m
+    }
+
+    @objc private func handleInstallUpdate() {
+        UpdateChecker.shared.promptAndInstall()
+    }
+
+    @objc private func handleCheckForUpdates() {
+        UpdateChecker.shared.checkForUpdates(userInitiated: true)
+    }
+
+    @objc private func handleToggleAutoCheck() {
+        UpdateChecker.shared.autoCheckEnabled.toggle()
     }
 
     @objc private func handleActivateMBoard() {

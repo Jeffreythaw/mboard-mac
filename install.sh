@@ -18,7 +18,7 @@ else
     mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/en.lproj"
     swiftc -O \
         -target arm64-apple-macosx14.0 \
-        -framework AppKit -framework Carbon -framework InputMethodKit -framework CoreText \
+        -framework AppKit -framework Carbon -framework InputMethodKit -framework CoreText -framework CryptoKit \
         MBoard/*.swift MBoard/Core/*.swift \
         -o "$APP_BUNDLE/Contents/MacOS/MBoard"
     sed -e 's/\$(EXECUTABLE_NAME)/MBoard/g' \

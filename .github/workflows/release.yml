@@ -1,0 +1,61 @@
+name: Release MBoard macOS
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.2.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve version from tag
+        id: ver
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Run unit tests
+        run: ./run_tests.sh
+
+      - name: Build MBoard.app (Release) & SHA-256
+        run: |
+          xcodebuild -project MBoard.xcodeproj \
+            -scheme MBoard \
+            -configuration Release \
+            -derivedDataPath build \
+            MARKETING_VERSION="${{ steps.ver.outputs.version }}" \
+            build -quiet
+
+          APP="build/Build/Products/Release/MBoard.app"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.ver.outputs.version }}" "$APP/Contents/Info.plist"
+          codesign --force --deep --sign - "$APP"
+
+          ZIP="MBoard-${{ steps.ver.outputs.tag }}.zip"
+          ditto -c -k --keepParent "$APP" "$ZIP"
+          shasum -a 256 "$ZIP" > "${ZIP}.sha256"
+          cat "${ZIP}.sha256"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: MBoard ${{ steps.ver.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            MBoard-${{ steps.ver.outputs.tag }}.zip
+            MBoard-${{ steps.ver.outputs.tag }}.zip.sha256
