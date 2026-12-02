@@ -78,7 +78,17 @@ import Foundation
             check("block empty", RewriteMasking.blockReason(for: "  ") == .empty)
             check("block @", RewriteMasking.blockReason(for: "hi @bob") == .handleOrURL)
             check("block url", RewriteMasking.blockReason(for: "see https://x.test") == .handleOrURL)
+            check("block scheme-less url",
+                  RewriteMasking.blockReason(for: "see example.com/private") == .handleOrURL)
+            check("block scheme-less query",
+                  RewriteMasking.blockReason(for: "open foo.co.uk?x=1") == .handleOrURL)
+            check("allow bare filename.txt",
+                  RewriteMasking.blockReason(for: "attach notes.txt later") == nil)
             check("block path", RewriteMasking.blockReason(for: "open /Users/me/secret") == .path)
+            check("block posix /tmp",
+                  RewriteMasking.blockReason(for: "see /tmp/secret.txt") == .path)
+            check("block posix /etc",
+                  RewriteMasking.blockReason(for: "cat /etc/passwd") == .path)
             let long = String(repeating: "ა", count: 501)
             // Use Latin letters for portable scalar count
             let longLatin = String(repeating: "a", count: 501)

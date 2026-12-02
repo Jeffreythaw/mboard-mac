@@ -58,12 +58,20 @@ enum RewriteMasking {
         if lower.contains("://") { return true }
         if lower.range(of: #"\bhttps?\b"#, options: .regularExpression) != nil { return true }
         if lower.range(of: #"\bwww\."#, options: .regularExpression) != nil { return true }
+        // Scheme-less host + path/query, e.g. example.com/private (avoid bare file.txt false positives).
+        if lower.range(
+            of: #"\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/[^\s]+|\?[^\s]+)"#,
+            options: .regularExpression
+        ) != nil {
+            return true
+        }
         return false
     }
 
     static func containsPath(_ text: String) -> Bool {
-        // Absolute or home-relative path fragments (not URLs — those already blocked).
-        if text.range(of: #"(^|[\s])(/Users/|/home/|~/)"#, options: .regularExpression) != nil {
+        // Any POSIX absolute path (incl. /tmp, /etc, /var, /Users, …) or home-relative ~/…
+        // Require a path segment after the leading slash so lone "/" / chat punctuation is ignored.
+        if text.range(of: #"(^|[\s])(/[A-Za-z0-9._~-]+(?:/[^\s]*)?|~/[^\s]+)"#, options: .regularExpression) != nil {
             return true
         }
         // Windows drive path e.g. C:\Users\...

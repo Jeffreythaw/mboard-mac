@@ -28,7 +28,9 @@ final class RewriteController {
         case awaitingClipboardPreview(text: String, savedChangeCount: Int, savedItems: [[String: Data]], bundleID: String)
         case pending(snapshot: RewriteSnapshot, mask: RewriteMasking.MaskResult)
         case showingVariants(snapshot: RewriteSnapshot, mask: RewriteMasking.MaskResult, targetEnglish: Bool)
-        case awaitingTierBPaste(variant: String, savedItems: [[String: Data]])
+        /// `variantChangeCount` is the pasteboard changeCount right after writing the variant;
+        /// restore only when it is still unchanged (user did not copy something else).
+        case awaitingTierBPaste(variant: String, savedItems: [[String: Data]], variantChangeCount: Int)
     }
 
     private(set) var phase: Phase = .idle
@@ -327,14 +329,32 @@ final class RewriteController {
         switch snap.source {
         case .selection, .imeBuffer:
             if let range = snap.replacementRange, range.location != NSNotFound {
-                client.insertText(text, replacementRange: range)
+                // Revalidate: range must still contain the snapshotted draft text.
+                if let current = readSubstring(client: client, range: range), current == snap.text {
+                    client.insertText(text, replacementRange: range)
+                } else {
+                    phase = .idle
+                    pendingSavedClipboard = nil
+                    present([.rewriteError("Text changed — rewrite cancelled")], caret)
+                    return
+                }
             } else {
                 // Fall back: replace tracked UTF-16 length before caret when possible.
                 let sel = client.selectedRange()
                 let len = (snap.text as NSString).length
                 if sel.location != NSNotFound, sel.location >= len, len > 0 {
                     let rep = NSRange(location: sel.location - len, length: len)
-                    client.insertText(text, replacementRange: rep)
+                    if let current = readSubstring(client: client, range: rep), current == snap.text {
+                        client.insertText(text, replacementRange: rep)
+                    } else if snap.source == .imeBuffer {
+                        // IME-owned buffer: host may not expose substring; insert at caret.
+                        client.insertText(text, replacementRange: notFoundRange)
+                    } else {
+                        phase = .idle
+                        pendingSavedClipboard = nil
+                        present([.rewriteError("Text changed — rewrite cancelled")], caret)
+                        return
+                    }
                 } else {
                     client.insertText(text, replacementRange: notFoundRange)
                 }
@@ -351,17 +371,21 @@ final class RewriteController {
             let pb = NSPasteboard.general
             pb.clearContents()
             pb.setString(text, forType: .string)
-            phase = .awaitingTierBPaste(variant: text, savedItems: saved)
+            let variantCount = pb.changeCount
+            phase = .awaitingTierBPaste(variant: text, savedItems: saved, variantChangeCount: variantCount)
             RewriteCounters.increment(.accept)
             present([
                 .rewriteGuidance("Paste (⌘V) to insert. Clipboard restores after.", actionID: "dismiss"),
             ], caret)
             // Best-effort restore after a short window so Paste can happen first.
+            // Skip restore if the user copied something else (changeCount moved).
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 8_000_000_000)
                 guard let self else { return }
-                if case .awaitingTierBPaste(_, let items) = self.phase {
-                    self.restorePasteboard(items)
+                if case .awaitingTierBPaste(_, let items, let expectedCount) = self.phase {
+                    if NSPasteboard.general.changeCount == expectedCount {
+                        self.restorePasteboard(items)
+                    }
                     self.pendingSavedClipboard = nil
                     self.phase = .idle
                 }
@@ -484,9 +508,13 @@ final class RewriteController {
     private func restoreClipboardIfNeeded() {
         switch phase {
         case .awaitingClipboardCopy(_, let saved, _),
-             .awaitingClipboardPreview(_, _, let saved, _),
-             .awaitingTierBPaste(_, let saved):
+             .awaitingClipboardPreview(_, _, let saved, _):
             restorePasteboard(saved)
+        case .awaitingTierBPaste(_, let saved, let expectedCount):
+            // Only restore if pasteboard still holds our variant (user didn't overwrite).
+            if NSPasteboard.general.changeCount == expectedCount {
+                restorePasteboard(saved)
+            }
         default:
             restorePasteboard(pendingSavedClipboard)
         }
