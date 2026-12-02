@@ -9,6 +9,10 @@ final class StatusBarController: NSObject {
     private var statusItem: NSStatusItem?
     private var timer: Timer?
     private var frameIndex = 0
+    /// Colour frames per language (MM = Myanmar-flag palette, EN = blue/cyan/violet).
+    private var colorFrames: [Language: [NSImage]] = [:]
+    /// Original monochrome template frames — used when inactive, colour is off, or
+    /// macOS asks to differentiate without colour.
     private var frames: [NSImage] = []
     private var lastTypeTime: Date = .distantPast
 
@@ -29,6 +33,20 @@ final class StatusBarController: NSObject {
         return UserDefaults.standard.bool(forKey: "mboardAnimationEnabled")
     }
 
+    /// Colourful icon is on by default; the menu toggle falls back to the classic template icon.
+    private var colorEnabled: Bool {
+        if UserDefaults.standard.object(forKey: "mboardIconColorEnabled") == nil {
+            return true
+        }
+        return UserDefaults.standard.bool(forKey: "mboardIconColorEnabled")
+    }
+
+    private var shouldUseColorIcon: Bool {
+        colorEnabled
+            && isActiveInputSource
+            && !NSWorkspace.shared.accessibilityDisplayShouldDifferentiateWithoutColor
+    }
+
     private var suggestionsEnabled: Bool {
         if UserDefaults.standard.object(forKey: "wordSuggestionsEnabled") == nil {
             return true
@@ -38,7 +56,11 @@ final class StatusBarController: NSObject {
 
     func start() {
         guard statusItem == nil else { return }
-        frames = (0..<6).map { Self.makeTypingKeyboardFrame(phase: $0) }
+        let phases = KeyboardIconRenderer.phaseCount
+        frames = (0..<phases).map { KeyboardIconRenderer.monochromeFrame(phase: $0) }
+        for lang in [Language.burmese, Language.english] {
+            colorFrames[lang] = (0..<phases).map { KeyboardIconRenderer.colorFrame(phase: $0, language: lang) }
+        }
 
         // Icon-only menubar item (animated keyboard). Language M/E for the *system*
         // Input menu comes from ComponentInputModeDict icons — not this NSStatusItem.
@@ -53,6 +75,18 @@ final class StatusBarController: NSObject {
         updateAppearance()
         rebuildMenu()
         restartTimer()
+
+        // Reduce Motion / Differentiate Without Colour can change while MBoard is running.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.restartTimer()
+                self?.updateAppearance()
+            }
+        }
 
         UpdateChecker.shared.onStateChanged = { [weak self] in
             self?.updateAppearance()
@@ -87,18 +121,31 @@ final class StatusBarController: NSObject {
         rebuildMenu()
     }
 
+    /// Select the *mode* for the current language — not the parent IM.
+    /// Selecting the parent (`com.eimg.inputmethod.MBoard`) leaves no mode active, so
+    /// TextInputMenuAgent keeps showing the parent fallback icon (always M).
     func selectMBoardInputSource() {
-        let filter = [kTISPropertyInputSourceID as String: "com.eimg.inputmethod.MBoard"] as CFDictionary
-        if let list = TISCreateInputSourceList(filter, false)?.takeRetainedValue() as? [TISInputSource],
+        let modeID = currentLanguage == .english
+            ? "com.eimg.inputmethod.MBoard.English"
+            : "com.eimg.inputmethod.MBoard.Burmese"
+        Self.selectInputSource(id: modeID)
+    }
+
+    /// Flip the system Input menu icon by selecting the TIS mode source.
+    static func selectInputSource(id: String) {
+        let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
+        // Include disabled sources so we can enable+select after a fresh install.
+        if let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
            let src = list.first {
-            TISSelectInputSource(src)
+            _ = TISEnableInputSource(src)
+            _ = TISSelectInputSource(src)
         }
     }
 
     private func restartTimer() {
         timer?.invalidate()
         timer = nil
-        guard animationEnabled else {
+        guard animationEnabled, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             frameIndex = 0
             updateAppearance()
             return
@@ -127,7 +174,9 @@ final class StatusBarController: NSObject {
         button.imagePosition = .imageOnly
         button.title = ""
         button.attributedTitle = NSAttributedString(string: "")
-        if frames.indices.contains(frameIndex) {
+        if shouldUseColorIcon, let set = colorFrames[currentLanguage], set.indices.contains(frameIndex) {
+            button.image = set[frameIndex]
+        } else if frames.indices.contains(frameIndex) {
             button.image = frames[frameIndex]
         }
         button.appearsDisabled = !isActiveInputSource
@@ -224,6 +273,11 @@ final class StatusBarController: NSObject {
         animItem.state = animationEnabled ? .on : .off
         m.addItem(animItem)
 
+        let colorItem = NSMenuItem(title: "Colorful Keyboard Icon", action: #selector(handleToggleIconColor), keyEquivalent: "")
+        colorItem.target = self
+        colorItem.state = colorEnabled ? .on : .off
+        m.addItem(colorItem)
+
         let clearItem = NSMenuItem(title: "Clear Learned Words", action: #selector(handleClearLearned), keyEquivalent: "")
         clearItem.target = self
         m.addItem(clearItem)
@@ -310,82 +364,192 @@ final class StatusBarController: NSObject {
         rebuildMenu()
     }
 
+    @objc private func handleToggleIconColor() {
+        UserDefaults.standard.set(!colorEnabled, forKey: "mboardIconColorEnabled")
+        updateAppearance()
+        rebuildMenu()
+    }
+
     @objc private func handleClearLearned() {
         onClearLearned?()
     }
+}
 
-    // MARK: - 6-Frame Animated Typing Keyboard Icon (Template NSImage)
+// MARK: - Animated typing keyboard icon
 
-    private static func makeTypingKeyboardFrame(phase: Int) -> NSImage {
-        let size = NSSize(width: 22, height: 18)
+/// Draws the 8-phase menu bar keyboard. Two flavours share one geometry:
+/// - `monochromeFrame`: the classic template image (adapts to light/dark menu bar by itself).
+/// - `colorFrame`: non-template, per-row colour. MM uses the Myanmar flag stripes
+///   (yellow / green / red); EN uses blue / cyan / violet. The pressed key glows, and the
+///   previous key leaves a fading trail spark so typing looks like a ripple.
+private enum KeyboardIconRenderer {
+    static let phaseCount = 8
+
+    private static let size = NSSize(width: 22, height: 18)
+    private static let bounceByPhase: [CGFloat] = [0.0, 0.5, 0.2, 0.0, 0.4, 0.1, 0.5, 0.2]
+    /// (row, col) of the key pressed in each phase. Row 2 = space bar (col ignored).
+    private static let activeKeyByPhase: [(Int, Int)] = [
+        (0, 1), (1, 3), (2, 0), (0, 4), (1, 1), (0, 2), (1, 4), (2, 0)
+    ]
+
+    // MARK: Palettes (sRGB hex). Row 0 = top keys, row 1 = middle keys, row 2 = bottom keys.
+
+    private static func palette(for language: Language) -> [UInt32] {
+        switch language {
+        case .burmese: return [0xFFC93C, 0x34B233, 0xEA2839]  // Myanmar flag: yellow, green, red
+        case .english: return [0x4FA3FF, 0x22D3EE, 0xA78BFA]  // blue, cyan, violet
+        }
+    }
+
+    private static func color(_ hex: UInt32, dark: Bool, alpha: CGFloat = 1) -> NSColor {
+        let r = CGFloat((hex >> 16) & 0xFF) / 255
+        let g = CGFloat((hex >> 8) & 0xFF) / 255
+        let b = CGFloat(hex & 0xFF) / 255
+        // Slightly deeper tones on a light menu bar so yellow / cyan stay readable.
+        let k: CGFloat = dark ? 1.0 : 0.82
+        return NSColor(srgbRed: r * k, green: g * k, blue: b * k, alpha: alpha)
+    }
+
+    /// Pressed key = brighter than the resting key (mixed toward white on a dark bar).
+    private static func pressedColor(_ hex: UInt32, dark: Bool) -> NSColor {
+        let base = color(hex, dark: dark)
+        guard dark else { return base }
+        return base.blended(withFraction: 0.35, of: .white) ?? base
+    }
+
+    private static func isDarkMenuBar() -> Bool {
+        NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    }
+
+    // MARK: Geometry helpers
+
+    private static func keyRect(row: Int, col: Int, bounce: CGFloat, pressed: Bool) -> NSRect {
+        switch row {
+        case 0, 1:
+            let y = (row == 0 ? 11.3 : 8.2) + bounce
+            return NSRect(
+                x: 3.5 + CGFloat(col) * 3.1,
+                y: pressed ? y - 0.5 : y,
+                width: 2.2,
+                height: pressed ? 1.5 : 2.0
+            )
+        default:
+            let y = 4.9 + bounce
+            return NSRect(x: 6.9, y: pressed ? y - 0.5 : y, width: 8.2, height: pressed ? 1.4 : 1.9)
+        }
+    }
+
+    private static func sparkCenter(row: Int, col: Int, bounce: CGFloat) -> NSPoint {
+        NSPoint(x: 4.6 + CGFloat(col) * 3.1, y: 16.2 + bounce)
+    }
+
+    private static func fillRounded(_ rect: NSRect, radius: CGFloat = 0.5) {
+        NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+    }
+
+    // MARK: Colour frame
+
+    static func colorFrame(phase: Int, language: Language) -> NSImage {
         let img = NSImage(size: size, flipped: false) { _ in
-            NSColor.black.setStroke()
-            NSColor.black.setFill()
+            let dark = isDarkMenuBar()
+            let hexes = palette(for: language)
+            let p = phase % phaseCount
+            let bounce = bounceByPhase[p]
+            let (activeRow, activeCol) = activeKeyByPhase[p]
+            let (prevRow, prevCol) = activeKeyByPhase[(p + phaseCount - 1) % phaseCount]
 
-            // Subtle bounce when typing
-            let bounce: CGFloat = ([0.0, 0.5, 0.2, 0.0, 0.4, 0.1] as [CGFloat])[phase % 6]
-
-            // Outer rounded keyboard frame
+            // Keyboard body: soft tint of the top-row colour + neutral outline.
             let frameRect = NSRect(x: 1.5, y: 2.5 + bounce, width: 19.0, height: 12.5)
-            let outline = NSBezierPath(roundedRect: frameRect, xRadius: 2.4, yRadius: 2.4)
-            outline.lineWidth = 1.35
-            outline.stroke()
+            let body = NSBezierPath(roundedRect: frameRect, xRadius: 2.4, yRadius: 2.4)
+            color(hexes[0], dark: dark, alpha: dark ? 0.16 : 0.12).setFill()
+            body.fill()
+            NSColor.labelColor.withAlphaComponent(dark ? 0.85 : 0.78).setStroke()
+            body.lineWidth = 1.35
+            body.stroke()
 
-            // Key grid: 3 rows
-            // Top row: 5 keys, Middle row: 5 keys, Bottom row: left + spacebar + right
-            let activeKeyByPhase: [(Int, Int)] = [
-                (0, 1), (1, 3), (2, 1), (0, 4), (1, 1), (0, 2)
-            ]
-            let (activeRow, activeCol) = activeKeyByPhase[phase % 6]
-
-            // Row 0 & Row 1 (5 small keys each)
+            // Keys (rows 0–1), one colour per row.
             for row in 0..<2 {
-                let y = (row == 0) ? (11.3 + bounce) : (8.2 + bounce)
+                let base = color(hexes[row], dark: dark, alpha: 0.88)
                 for col in 0..<5 {
-                    let x = 3.5 + CGFloat(col) * 3.1
-                    let isPressed = (row == activeRow && col == activeCol)
-                    let keyRect = NSRect(
-                        x: x,
-                        y: isPressed ? y - 0.5 : y,
-                        width: 2.2,
-                        height: isPressed ? 1.5 : 2.0
-                    )
-                    let path = NSBezierPath(roundedRect: keyRect, xRadius: 0.5, yRadius: 0.5)
-                    if isPressed {
-                        path.fill()
+                    let pressed = (row == activeRow && col == activeCol)
+                    let rect = keyRect(row: row, col: col, bounce: bounce, pressed: pressed)
+                    if pressed {
+                        color(hexes[row], dark: dark, alpha: 0.38).setFill()
+                        fillRounded(rect.insetBy(dx: -0.9, dy: -0.9), radius: 1.0)
+                        pressedColor(hexes[row], dark: dark).setFill()
                     } else {
-                        path.lineWidth = 0.85
-                        path.fill()
+                        base.setFill()
                     }
+                    fillRounded(rect)
                 }
             }
 
-            // Row 2: left key, spacebar, right key
+            // Row 2: side keys + space bar in the bottom-row colour.
             let y2 = 4.9 + bounce
-            let leftKey = NSBezierPath(roundedRect: NSRect(x: 3.5, y: y2, width: 2.5, height: 1.9), xRadius: 0.5, yRadius: 0.5)
-            leftKey.fill()
-
+            let bottom = color(hexes[2], dark: dark, alpha: 0.88)
+            bottom.setFill()
+            fillRounded(NSRect(x: 3.5, y: y2, width: 2.5, height: 1.9))
+            fillRounded(NSRect(x: 16.0, y: y2, width: 2.5, height: 1.9))
             let spacePressed = (activeRow == 2)
-            let spaceRect = NSRect(
-                x: 6.9,
-                y: spacePressed ? y2 - 0.5 : y2,
-                width: 8.2,
-                height: spacePressed ? 1.4 : 1.9
-            )
-            let spacePath = NSBezierPath(roundedRect: spaceRect, xRadius: 0.5, yRadius: 0.5)
-            spacePath.fill()
-
-            let rightKey = NSBezierPath(roundedRect: NSRect(x: 16.0, y: y2, width: 2.5, height: 1.9), xRadius: 0.5, yRadius: 0.5)
-            rightKey.fill()
-
-            // Floating typing spark/dot above active key
-            if activeRow < 2 {
-                let sparkX = 4.6 + CGFloat(activeCol) * 3.1
-                let sparkY = 16.2 + bounce
-                let spark = NSBezierPath(ovalIn: NSRect(x: sparkX - 0.9, y: sparkY - 0.9, width: 1.8, height: 1.8))
-                spark.fill()
+            let spaceRect = keyRect(row: 2, col: 0, bounce: bounce, pressed: spacePressed)
+            if spacePressed {
+                color(hexes[2], dark: dark, alpha: 0.38).setFill()
+                fillRounded(spaceRect.insetBy(dx: -0.9, dy: -0.9), radius: 1.0)
+                pressedColor(hexes[2], dark: dark).setFill()
+            } else {
+                bottom.setFill()
             }
+            fillRounded(spaceRect)
 
+            // Trail spark (previous key, small + faded) then the live spark.
+            if prevRow < 2 {
+                let c = sparkCenter(row: prevRow, col: prevCol, bounce: bounce)
+                color(hexes[prevRow], dark: dark, alpha: 0.4).setFill()
+                NSBezierPath(ovalIn: NSRect(x: c.x - 0.6, y: c.y - 0.6, width: 1.2, height: 1.2)).fill()
+            }
+            if activeRow < 2 {
+                let c = sparkCenter(row: activeRow, col: activeCol, bounce: bounce)
+                color(hexes[activeRow], dark: dark).setFill()
+                NSBezierPath(ovalIn: NSRect(x: c.x - 0.95, y: c.y - 0.95, width: 1.9, height: 1.9)).fill()
+            }
+            return true
+        }
+        img.isTemplate = false
+        return img
+    }
+
+    // MARK: Monochrome template frame (classic look)
+
+    static func monochromeFrame(phase: Int) -> NSImage {
+        let img = NSImage(size: size, flipped: false) { _ in
+            NSColor.black.setStroke()
+            NSColor.black.setFill()
+            let p = phase % phaseCount
+            let bounce = bounceByPhase[p]
+            let (activeRow, activeCol) = activeKeyByPhase[p]
+
+            let outline = NSBezierPath(
+                roundedRect: NSRect(x: 1.5, y: 2.5 + bounce, width: 19.0, height: 12.5),
+                xRadius: 2.4, yRadius: 2.4
+            )
+            outline.lineWidth = 1.35
+            outline.stroke()
+
+            for row in 0..<2 {
+                for col in 0..<5 {
+                    let pressed = (row == activeRow && col == activeCol)
+                    fillRounded(keyRect(row: row, col: col, bounce: bounce, pressed: pressed))
+                }
+            }
+            let y2 = 4.9 + bounce
+            fillRounded(NSRect(x: 3.5, y: y2, width: 2.5, height: 1.9))
+            fillRounded(NSRect(x: 16.0, y: y2, width: 2.5, height: 1.9))
+            fillRounded(keyRect(row: 2, col: 0, bounce: bounce, pressed: activeRow == 2))
+
+            if activeRow < 2 {
+                let c = sparkCenter(row: activeRow, col: activeCol, bounce: bounce)
+                NSBezierPath(ovalIn: NSRect(x: c.x - 0.9, y: c.y - 0.9, width: 1.8, height: 1.8)).fill()
+            }
             return true
         }
         img.isTemplate = true

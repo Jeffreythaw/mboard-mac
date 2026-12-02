@@ -620,9 +620,17 @@ final class MBoardInputController: IMKInputController {
         return nil
     }
 
-    /// Tell Text Input Sources to switch mode (updates system Input menu icon).
+    /// Flip the system Input menu icon M ↔ E.
+    ///
+    /// `IMKTextInput.selectMode` alone does **not** reliably select the TIS mode on
+    /// modern macOS — CURRENT stays on the parent IM (`…MBoard`) whose fallback icon
+    /// is always M (`MBoardMenu.tiff`). Selecting the mode via `TISSelectInputSource`
+    /// is what TextInputMenuAgent observes. Still call `selectMode` so IMK delivers
+    /// `setValue(forTag:)` for in-app sync.
     private func selectSystemInputMode(for language: Language, client: IMKTextInput & NSObjectProtocol) {
-        client.selectMode(modeID(for: language))
+        let id = modeID(for: language)
+        StatusBarController.selectInputSource(id: id)
+        client.selectMode(id)
     }
 
     private func applySystemInputMode(_ mode: String, client: (IMKTextInput & NSObjectProtocol)?) {
