@@ -224,6 +224,16 @@ final class AIUserLearner {
         userInitiated: Bool
     ) {
         guard !isDistilling else { return }
+        // Opt-in gate: manual Refresh must not upload when Personal Learning is OFF.
+        guard isEnabled else {
+            if userInitiated {
+                showAlert(
+                    title: "AI Personal Learning Off",
+                    message: "Turn on AI Personal Learning (opt-in) first. Refresh only runs while that toggle is enabled."
+                )
+            }
+            return
+        }
         let cfg = AISuggester.shared.loadConfig()
         let key = cfg.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard cfg.enabled, !key.isEmpty else {

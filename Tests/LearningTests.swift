@@ -375,6 +375,16 @@ import Foundation
             check("ai disabled → wouldAutoDistill false",
                   !learner.wouldAutoDistillNowForTesting())
 
+            // Codex P2: Refresh / distill must no-op while Personal Learning is OFF.
+            learner.distillProfile(
+                learnedBurmese: ["မင်္ဂလာပါ"],
+                learnedEnglish: ["quotation"],
+                bigrams: ["please": ["advise": 2]],
+                userInitiated: false
+            )
+            check("ai disabled → distillProfile does not start",
+                  !learner.isDistilling)
+
             // Enable → styleContext sanitizes + includes safe frequent words
             learner.setEnabledForTesting(true)
             let ctx = learner.styleContext(

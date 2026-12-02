@@ -195,7 +195,8 @@ final class StatusBarController: NSObject {
             : "Refresh AI Style Profile Now"
         let refreshItem = NSMenuItem(title: refreshTitle, action: #selector(handleRefreshAIProfile), keyEquivalent: "")
         refreshItem.target = self
-        refreshItem.isEnabled = !AIUserLearner.shared.isDistilling
+        // Disabled while Personal Learning is off (opt-in) or a distill is already running.
+        refreshItem.isEnabled = AIUserLearner.shared.isEnabled && !AIUserLearner.shared.isDistilling
         m.addItem(refreshItem)
 
         let cfgItem = NSMenuItem(title: "Configure AI Key…", action: #selector(handleOpenAIConfig), keyEquivalent: "")
@@ -266,9 +267,14 @@ final class StatusBarController: NSObject {
 
     @objc private func handleToggleAILearning() {
         AIUserLearner.shared.isEnabled.toggle()
+        rebuildMenu()
     }
 
     @objc private func handleRefreshAIProfile() {
+        guard AIUserLearner.shared.isEnabled else {
+            rebuildMenu()
+            return
+        }
         onRefreshAIProfile?()
     }
 

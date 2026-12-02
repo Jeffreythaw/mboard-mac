@@ -547,7 +547,10 @@ final class MBoardInputController: IMKInputController {
     }
 
     private func refreshAIProfileNow() {
+        // Defense in depth: never gather/upload vocab when Personal Learning is off.
+        guard AIUserLearner.shared.isEnabled else { return }
         Task { @MainActor in
+            guard AIUserLearner.shared.isEnabled else { return }
             async let my = LearnedWordStore.shared.ranked(for: .burmese)
             async let en = LearnedWordStore.shared.ranked(for: .english)
             let (myWords, enWords) = await (my, en)
