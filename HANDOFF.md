@@ -32,3 +32,6 @@ Ko Jeffrey wants a macOS Burmese input method (InputMethodKit) to replace KeyMag
 ## Rules to respect
 - Do not touch the Obsidian vault or WE Engineering files. Do not delete anything outside ~/100x-lab/mboard-mac without asking.
 - The user writes Burmese: reply in Burmese with English technical terms.
+
+## Updates
+- **2 Dec 2026**: Option (b) chosen — dead multi-mode code (`englishModeID`, `burmeseModeID`, `setValue(forTag:)`) removed; single-mode (`com.eimg.inputmethod.MBoard`) + in-app `Shift+Space` toggle kept.

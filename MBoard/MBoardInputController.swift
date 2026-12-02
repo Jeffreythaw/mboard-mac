@@ -6,8 +6,6 @@ import InputMethodKit
 @objc(MBoardInputController)
 final class MBoardInputController: IMKInputController {
     private static let suggestionsPrefKey = "wordSuggestionsEnabled"
-    private static let englishModeID = "com.eimg.inputmethod.MBoard.English"
-    private static let burmeseModeID = "com.eimg.inputmethod.MBoard.Burmese"
     private let notFoundRange = NSRange(location: NSNotFound, length: 0)
 
     private var activeLanguage: Language {
@@ -73,27 +71,6 @@ final class MBoardInputController: IMKInputController {
         }
     }
 
-    override func setValue(_ value: Any!, forTag tag: Int, client sender: Any!) {
-        super.setValue(value, forTag: tag, client: sender)
-        guard let mode = value as? String else { return }
-        let nextLang: Language
-        if mode.hasSuffix(".English") {
-            nextLang = .english
-        } else if mode.hasSuffix(".Burmese") || mode == "com.eimg.inputmethod.MBoard" {
-            nextLang = .burmese
-        } else {
-            return
-        }
-        if nextLang != activeLanguage {
-            AISuggester.shared.cancelPending()
-            if let client = (sender as? (IMKTextInput & NSObjectProtocol)) ?? lastClient {
-                commitPending(to: client)
-            }
-            resetBuffers(keepPreviousWord: false)
-            CandidatesPanel.shared.hide()
-            activeLanguage = nextLang
-        }
-    }
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
         guard let event, event.type == .keyDown,
