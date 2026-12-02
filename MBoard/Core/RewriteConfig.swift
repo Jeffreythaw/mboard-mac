@@ -110,6 +110,27 @@ struct RewriteHotkeyBinding: Equatable {
     }
 }
 
+/// Pure range helper for Tier A caret-only snapshots (no IMK dependency).
+enum RewriteDocumentSnapshot {
+    /// Chat compose fields are short (full field). Long docs (Notes) take a window
+    /// ending at the caret so the read stays within `maxScalars`.
+    static func range(
+        documentLength: Int,
+        caretLocation: Int,
+        maxScalars: Int
+    ) -> NSRange {
+        guard documentLength > 0, maxScalars > 0 else {
+            return NSRange(location: 0, length: 0)
+        }
+        if documentLength <= maxScalars {
+            return NSRange(location: 0, length: documentLength)
+        }
+        let caret = max(0, min(caretLocation, documentLength))
+        let start = max(0, caret - maxScalars)
+        return NSRange(location: start, length: min(maxScalars, documentLength - start))
+    }
+}
+
 enum RewriteConfigLoader {
     static func decode(_ data: Data) -> RewriteConfig? {
         let dec = JSONDecoder()
