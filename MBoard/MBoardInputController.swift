@@ -707,7 +707,7 @@ final class MBoardInputController: IMKInputController {
         }
     }
 
-    private func applyCompletion(_ completion: Completion, to client: IMKTextInput) {
+    private func applyCompletion(_ completion: Completion, to client: IMKTextInput & NSObjectProtocol) {
         AISuggester.shared.cancelPending()
         englishGeneration &+= 1
 
