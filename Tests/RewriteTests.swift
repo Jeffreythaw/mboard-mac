@@ -611,6 +611,48 @@ import Foundation
             )
         }
 
+        // --- Keyboard icon animation timing / glow (Foundation-only) ---
+        do {
+            check("idle timeout is 10s", abs(KeyboardIconAnimation.idleTimeout - 10) < 0.0001)
+            check("max advance Hz is 14", abs(KeyboardIconAnimation.maxAdvanceHz - 14) < 0.0001)
+            let t0 = Date(timeIntervalSince1970: 1_000)
+            check(
+                "advance blocked inside min interval",
+                !KeyboardIconAnimation.shouldAdvance(
+                    now: t0.addingTimeInterval(0.05),
+                    lastAdvance: t0
+                )
+            )
+            check(
+                "advance allowed after min interval",
+                KeyboardIconAnimation.shouldAdvance(
+                    now: t0.addingTimeInterval(KeyboardIconAnimation.minAdvanceInterval + 0.001),
+                    lastAdvance: t0
+                )
+            )
+            let pulses = [
+                t0,
+                t0.addingTimeInterval(0.1),
+                t0.addingTimeInterval(0.2),
+                t0.addingTimeInterval(-2.0), // outside window
+            ]
+            let now = t0.addingTimeInterval(0.25)
+            check(
+                "pulse count uses 1s window",
+                KeyboardIconAnimation.pulseCount(in: pulses, now: now) == 3
+            )
+            let pruned = KeyboardIconAnimation.prunedTimestamps(pulses, now: now)
+            check("pruned drops old pulses", pruned.count == 3)
+            let rest = KeyboardIconAnimation.glowAlpha(pulseCountInWindow: 0)
+            let mid = KeyboardIconAnimation.glowAlpha(pulseCountInWindow: 5)
+            let peak = KeyboardIconAnimation.glowAlpha(pulseCountInWindow: 10)
+            let over = KeyboardIconAnimation.glowAlpha(pulseCountInWindow: 99)
+            check("glow resting ~0.35", abs(rest - 0.35) < 0.0001)
+            check("glow mid between rest and peak", mid > rest && mid < peak)
+            check("glow peak is 1", abs(peak - 1.0) < 0.0001)
+            check("glow clamps at peak", abs(over - 1.0) < 0.0001)
+        }
+
         precondition(fails == 0, "\(fails) rewrite test(s) failed")
         print("All rewrite tests passed")
     }

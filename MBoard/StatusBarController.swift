@@ -7,15 +7,14 @@ final class StatusBarController: NSObject {
     static let shared = StatusBarController()
 
     private var statusItem: NSStatusItem?
-    private var timer: Timer?
+    /// Fires after `KeyboardIconAnimation.idleTimeout` without typing — freezes on frame 0.
+    private var idleTimer: Timer?
     private var rewriteBadgeClearTimer: Timer?
     private var frameIndex = 0
-    /// Colour frames per language (MM = Myanmar-flag palette, EN = blue/cyan/violet).
-    private var colorFrames: [Language: [NSImage]] = [:]
-    /// Original monochrome template frames — used when inactive, colour is off, or
-    /// macOS asks to differentiate without colour.
-    private var frames: [NSImage] = []
     private var lastTypeTime: Date = .distantPast
+    private var lastAdvanceTime: Date = .distantPast
+    /// Recent `pulseTyping` timestamps inside the rate window (for glow).
+    private var pulseTimestamps: [Date] = []
     private(set) var rewriteActivity: RewriteActivity = .idle
 
     private(set) var currentLanguage: Language = .burmese
@@ -58,11 +57,8 @@ final class StatusBarController: NSObject {
 
     func start() {
         guard statusItem == nil else { return }
-        let phases = KeyboardIconRenderer.phaseCount
-        frames = (0..<phases).map { KeyboardIconRenderer.monochromeFrame(phase: $0) }
-        for lang in [Language.burmese, Language.english] {
-            colorFrames[lang] = (0..<phases).map { KeyboardIconRenderer.colorFrame(phase: $0, language: lang) }
-        }
+        // Preconditions for phase tables run once when the renderer is first touched.
+        _ = KeyboardIconRenderer.phaseCount
 
         // Icon-only menubar item (animated keyboard). Language M/E for the *system*
         // Input menu comes from ComponentInputModeDict icons — not this NSStatusItem.
@@ -78,7 +74,7 @@ final class StatusBarController: NSObject {
 
         updateAppearance()
         rebuildMenu()
-        restartTimer()
+        // No animation timer until the first pulseTyping (battery).
 
         // Reduce Motion / Differentiate Without Colour can change while MBoard is running.
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -87,8 +83,7 @@ final class StatusBarController: NSObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.restartTimer()
-                self?.updateAppearance()
+                self?.handleAccessibilityDisplayOptionsChanged()
             }
         }
 
@@ -121,7 +116,10 @@ final class StatusBarController: NSObject {
     func setActiveInputSource(_ active: Bool) {
         guard isActiveInputSource != active else { return }
         isActiveInputSource = active
-        if !active { frameIndex = 0 }
+        if !active {
+            frameIndex = 0
+            stopIdleTimer(resetFrame: true)
+        }
         // Inactive never draws a badge (see RewriteActivityBadge.shouldShow); state stays
         // so a mid-flight rewrite can re-show ✦ when MBoard becomes active again.
         updateAppearance()
@@ -134,8 +132,26 @@ final class StatusBarController: NSObject {
         rebuildMenu()
     }
 
+    /// Drive icon animation from key activity: rate-limited phase advance + idle arm.
     func pulseTyping() {
-        lastTypeTime = Date()
+        let now = Date()
+        lastTypeTime = now
+        pulseTimestamps.append(now)
+        pulseTimestamps = KeyboardIconAnimation.prunedTimestamps(pulseTimestamps, now: now)
+
+        guard animationAllowed else {
+            frameIndex = 0
+            updateAppearance()
+            return
+        }
+        guard isActiveInputSource else { return }
+
+        if KeyboardIconAnimation.shouldAdvance(now: now, lastAdvance: lastAdvanceTime) {
+            frameIndex = (frameIndex + 1) % KeyboardIconRenderer.phaseCount
+            lastAdvanceTime = now
+        }
+        armIdleTimer()
+        updateAppearance()
     }
 
     /// Drive the menu-bar ✦ badge for AI Rewrite (sending / brief success / failure).
@@ -146,6 +162,12 @@ final class StatusBarController: NSObject {
         rewriteBadgeClearTimer = nil
         rewriteActivity = activity
         updateAppearance()
+        if activity == .idle {
+            // If typing already went idle while a badge was held, freeze now.
+            let quiet = Date().timeIntervalSince(lastTypeTime) >= KeyboardIconAnimation.idleTimeout
+            if quiet { enterIdleIconState() }
+            return
+        }
         guard activity == .success || activity == .failure else { return }
         let delay = RewriteActivityBadge.resultFlashSeconds
         rewriteBadgeClearTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
@@ -155,6 +177,8 @@ final class StatusBarController: NSObject {
                 self.rewriteActivity = .idle
                 self.rewriteBadgeClearTimer = nil
                 self.updateAppearance()
+                let quiet = Date().timeIntervalSince(self.lastTypeTime) >= KeyboardIconAnimation.idleTimeout
+                if quiet { self.enterIdleIconState() }
             }
         }
         if let rewriteBadgeClearTimer {
@@ -252,29 +276,58 @@ final class StatusBarController: NSObject {
         )
     }
 
-    private func restartTimer() {
-        timer?.invalidate()
-        timer = nil
-        guard animationEnabled, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            frameIndex = 0
-            updateAppearance()
-            return
+    /// Animation may run only when the user toggle is on and Reduce Motion is off.
+    private var animationAllowed: Bool {
+        animationEnabled && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    private func handleAccessibilityDisplayOptionsChanged() {
+        if !animationAllowed {
+            stopIdleTimer(resetFrame: true)
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.14, repeats: true) { [weak self] _ in
+        updateAppearance()
+    }
+
+    /// Restart the ~10s idle watchdog; when it fires, freeze on frame 0 (no repeating tick).
+    private func armIdleTimer() {
+        idleTimer?.invalidate()
+        idleTimer = nil
+        guard animationAllowed, isActiveInputSource else { return }
+        let timeout = KeyboardIconAnimation.idleTimeout
+        idleTimer = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, self.isActiveInputSource else { return }
-                let recentlyTyped = Date().timeIntervalSince(self.lastTypeTime) < 1.5
-                if recentlyTyped || self.frameIndex % 2 == 0 {
-                    self.frameIndex = (self.frameIndex + 1) % max(1, self.frames.count)
-                    self.updateAppearance()
-                } else {
-                    self.frameIndex = (self.frameIndex + 1) % max(1, self.frames.count)
-                }
+                self?.enterIdleIconState()
             }
         }
-        if let timer {
-            RunLoop.main.add(timer, forMode: .common)
+        if let idleTimer {
+            RunLoop.main.add(idleTimer, forMode: .common)
         }
+    }
+
+    private func stopIdleTimer(resetFrame: Bool) {
+        idleTimer?.invalidate()
+        idleTimer = nil
+        if resetFrame {
+            frameIndex = 0
+            pulseTimestamps.removeAll(keepingCapacity: false)
+        }
+    }
+
+    private func enterIdleIconState() {
+        idleTimer?.invalidate()
+        idleTimer = nil
+        // Hold frame during an in-flight Rewrite badge so we don't snap mid-✦.
+        if rewriteActivity != .idle { return }
+        frameIndex = 0
+        pulseTimestamps.removeAll(keepingCapacity: false)
+        updateAppearance()
+    }
+
+    private var currentGlowAlpha: CGFloat {
+        let now = Date()
+        let count = KeyboardIconAnimation.pulseCount(in: pulseTimestamps, now: now)
+        if count == 0 { return CGFloat(KeyboardIconAnimation.glowAlpha(pulseCountInWindow: 0)) }
+        return CGFloat(KeyboardIconAnimation.glowAlpha(pulseCountInWindow: count))
     }
 
     private func updateAppearance() {
@@ -285,33 +338,35 @@ final class StatusBarController: NSObject {
         button.title = ""
         button.attributedTitle = NSAttributedString(string: "")
         let useColor = shouldUseColorIcon
-        let base: NSImage?
-        if useColor, let set = colorFrames[currentLanguage], set.indices.contains(frameIndex) {
-            base = set[frameIndex]
-        } else if frames.indices.contains(frameIndex) {
-            base = frames[frameIndex]
-        } else {
-            base = nil
-        }
-        if let base {
-            let showBadge = RewriteActivityBadge.shouldShow(
-                activity: rewriteActivity,
-                isActiveInputSource: isActiveInputSource
+        let glow = (animationAllowed && isActiveInputSource) ? currentGlowAlpha : 0.35
+        let phase = animationAllowed ? frameIndex : 0
+        let base: NSImage = useColor
+            ? KeyboardIconRenderer.colorFrame(
+                phase: phase,
+                language: currentLanguage,
+                glowAlpha: glow
             )
-            if showBadge {
-                let animateBadge = animationEnabled
-                    && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-                button.image = KeyboardIconRenderer.badged(
-                    base,
-                    activity: rewriteActivity,
-                    language: currentLanguage,
-                    colored: useColor,
-                    phase: frameIndex,
-                    animate: animateBadge
-                )
-            } else {
-                button.image = base
-            }
+            : KeyboardIconRenderer.monochromeFrame(
+                phase: phase,
+                language: currentLanguage,
+                glowAlpha: glow
+            )
+        let showBadge = RewriteActivityBadge.shouldShow(
+            activity: rewriteActivity,
+            isActiveInputSource: isActiveInputSource
+        )
+        if showBadge {
+            let animateBadge = animationAllowed
+            button.image = KeyboardIconRenderer.badged(
+                base,
+                activity: rewriteActivity,
+                language: currentLanguage,
+                colored: useColor,
+                phase: phase,
+                animate: animateBadge
+            )
+        } else {
+            button.image = base
         }
         button.appearsDisabled = !isActiveInputSource
         if isActiveInputSource {
@@ -545,7 +600,10 @@ final class StatusBarController: NSObject {
 
     @objc private func handleToggleAnimation() {
         UserDefaults.standard.set(!animationEnabled, forKey: "mboardAnimationEnabled")
-        restartTimer()
+        if !animationAllowed {
+            stopIdleTimer(resetFrame: true)
+        }
+        updateAppearance()
         rebuildMenu()
     }
 
@@ -572,6 +630,8 @@ final class StatusBarController: NSObject {
 /// - `colorFrame`: non-template, per-row colour. MM uses the Myanmar flag stripes
 ///   (yellow / green / red); EN uses blue / cyan / violet. The pressed key glows, and the
 ///   previous key leaves a fading trail spark so typing looks like a ripple.
+/// Language shape cue (not colour-only): MM = three tiny dots on the space bar;
+/// EN = one centered dot. Glow halo alpha scales with recent typing rate.
 private enum KeyboardIconRenderer {
     static let phaseCount = 8
 
@@ -581,6 +641,14 @@ private enum KeyboardIconRenderer {
     private static let activeKeyByPhase: [(Int, Int)] = [
         (0, 1), (1, 3), (2, 0), (0, 4), (1, 1), (0, 2), (1, 4), (2, 0)
     ]
+
+    /// Run once when the type is first used — keeps phase tables in sync with `phaseCount`.
+    private static let phaseTablesValidated: Void = {
+        precondition(
+            activeKeyByPhase.count == phaseCount && bounceByPhase.count == phaseCount,
+            "KeyboardIconRenderer phase tables must match phaseCount"
+        )
+    }()
 
     // MARK: Palettes — shared AccentPalette (MM flag / EN blue-cyan-violet).
 
@@ -633,9 +701,40 @@ private enum KeyboardIconRenderer {
         NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
     }
 
+    /// MM = three tiny dots; EN = one centered dot. Drawn on top of the space bar.
+    private static func drawSpaceBarLanguageCue(
+        language: Language,
+        spaceRect: NSRect,
+        fill: NSColor
+    ) {
+        let cy = spaceRect.midY
+        let r: CGFloat = 0.45
+        fill.setFill()
+        switch language {
+        case .burmese:
+            let xs: [CGFloat] = [
+                spaceRect.minX + spaceRect.width * 0.28,
+                spaceRect.midX,
+                spaceRect.minX + spaceRect.width * 0.72
+            ]
+            for x in xs {
+                NSBezierPath(ovalIn: NSRect(x: x - r, y: cy - r, width: r * 2, height: r * 2)).fill()
+            }
+        case .english:
+            let x = spaceRect.midX
+            NSBezierPath(ovalIn: NSRect(x: x - r, y: cy - r, width: r * 2, height: r * 2)).fill()
+        }
+    }
+
     // MARK: Colour frame
 
-    static func colorFrame(phase: Int, language: Language) -> NSImage {
+    static func colorFrame(
+        phase: Int,
+        language: Language,
+        glowAlpha: CGFloat = 0.35
+    ) -> NSImage {
+        _ = phaseTablesValidated
+        let glow = max(0, min(1, glowAlpha))
         let img = NSImage(size: size, flipped: false) { _ in
             let dark = isDarkMenuBar()
             let p = phase % phaseCount
@@ -659,7 +758,7 @@ private enum KeyboardIconRenderer {
                     let pressed = (row == activeRow && col == activeCol)
                     let rect = keyRect(row: row, col: col, bounce: bounce, pressed: pressed)
                     if pressed {
-                        color(row: row, language: language, dark: dark, alpha: 0.38).setFill()
+                        color(row: row, language: language, dark: dark, alpha: 0.38 * glow).setFill()
                         fillRounded(rect.insetBy(dx: -0.9, dy: -0.9), radius: 1.0)
                         pressedColor(row: row, language: language, dark: dark).setFill()
                     } else {
@@ -678,7 +777,7 @@ private enum KeyboardIconRenderer {
             let spacePressed = (activeRow == 2)
             let spaceRect = keyRect(row: 2, col: 0, bounce: bounce, pressed: spacePressed)
             if spacePressed {
-                color(row: 2, language: language, dark: dark, alpha: 0.38).setFill()
+                color(row: 2, language: language, dark: dark, alpha: 0.38 * glow).setFill()
                 fillRounded(spaceRect.insetBy(dx: -0.9, dy: -0.9), radius: 1.0)
                 pressedColor(row: 2, language: language, dark: dark).setFill()
             } else {
@@ -686,15 +785,24 @@ private enum KeyboardIconRenderer {
             }
             fillRounded(spaceRect)
 
+            // Language shape cue on the space bar (contrast against the bar fill).
+            let cue: NSColor
+            if dark {
+                cue = NSColor.white.withAlphaComponent(0.55)
+            } else {
+                cue = NSColor.black.withAlphaComponent(0.35)
+            }
+            drawSpaceBarLanguageCue(language: language, spaceRect: spaceRect, fill: cue)
+
             // Trail spark (previous key, small + faded) then the live spark.
             if prevRow < 2 {
                 let c = sparkCenter(row: prevRow, col: prevCol, bounce: bounce)
-                color(row: prevRow, language: language, dark: dark, alpha: 0.4).setFill()
+                color(row: prevRow, language: language, dark: dark, alpha: 0.4 * glow).setFill()
                 NSBezierPath(ovalIn: NSRect(x: c.x - 0.6, y: c.y - 0.6, width: 1.2, height: 1.2)).fill()
             }
             if activeRow < 2 {
                 let c = sparkCenter(row: activeRow, col: activeCol, bounce: bounce)
-                color(row: activeRow, language: language, dark: dark).setFill()
+                color(row: activeRow, language: language, dark: dark, alpha: glow).setFill()
                 NSBezierPath(ovalIn: NSRect(x: c.x - 0.95, y: c.y - 0.95, width: 1.9, height: 1.9)).fill()
             }
             return true
@@ -705,7 +813,13 @@ private enum KeyboardIconRenderer {
 
     // MARK: Monochrome template frame (classic look)
 
-    static func monochromeFrame(phase: Int) -> NSImage {
+    static func monochromeFrame(
+        phase: Int,
+        language: Language,
+        glowAlpha: CGFloat = 0.35
+    ) -> NSImage {
+        _ = phaseTablesValidated
+        let glow = max(0, min(1, glowAlpha))
         let img = NSImage(size: size, flipped: false) { _ in
             NSColor.black.setStroke()
             NSColor.black.setFill()
@@ -729,10 +843,21 @@ private enum KeyboardIconRenderer {
             let y2 = 4.9 + bounce
             fillRounded(NSRect(x: 3.5, y: y2, width: 2.5, height: 1.9))
             fillRounded(NSRect(x: 16.0, y: y2, width: 2.5, height: 1.9))
-            fillRounded(keyRect(row: 2, col: 0, bounce: bounce, pressed: activeRow == 2))
+            let spaceRect = keyRect(row: 2, col: 0, bounce: bounce, pressed: activeRow == 2)
+            fillRounded(spaceRect)
+
+            // Clear dots into the filled space bar (template = black ink).
+            NSGraphicsContext.current?.compositingOperation = .clear
+            drawSpaceBarLanguageCue(
+                language: language,
+                spaceRect: spaceRect,
+                fill: NSColor.black
+            )
+            NSGraphicsContext.current?.compositingOperation = .sourceOver
 
             if activeRow < 2 {
                 let c = sparkCenter(row: activeRow, col: activeCol, bounce: bounce)
+                NSColor.black.withAlphaComponent(glow).setFill()
                 NSBezierPath(ovalIn: NSRect(x: c.x - 0.9, y: c.y - 0.9, width: 1.8, height: 1.8)).fill()
             }
             return true
