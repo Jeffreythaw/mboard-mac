@@ -58,7 +58,7 @@ fi
 
 DEST_DIR="$HOME/Library/Input Methods"
 DEST_APP="$DEST_DIR/MBoard.app"
-BURMESE_ID="com.eimg.inputmethod.MBoard.Burmese"
+BURMESE_ID="com.jeffreythaw.inputmethod.MBoard.Burmese"
 mkdir -p "$DEST_DIR"
 killall MBoard 2>/dev/null || true
 rm -rf "$DEST_APP"
@@ -138,9 +138,9 @@ func enabledCount(for id: String) -> Int {
 }
 var burmeseMode: TISInputSource?
 for id in [
-    "com.eimg.inputmethod.MBoard",
-    "com.eimg.inputmethod.MBoard.Burmese",
-    "com.eimg.inputmethod.MBoard.English",
+    "com.jeffreythaw.inputmethod.MBoard",
+    "com.jeffreythaw.inputmethod.MBoard.Burmese",
+    "com.jeffreythaw.inputmethod.MBoard.English",
 ] {
     if enabledCount(for: id) > 0 {
         if id.hasSuffix(".Burmese") {

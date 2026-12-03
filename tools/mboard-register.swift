@@ -53,9 +53,9 @@ private func registerAndEnable(appPath: String) -> Int32 {
     fputs("TISRegisterInputSource status: \(regStatus)\n", stdout)
 
     let ids = [
-        "com.eimg.inputmethod.MBoard",
-        "com.eimg.inputmethod.MBoard.Burmese",
-        "com.eimg.inputmethod.MBoard.English",
+        "com.jeffreythaw.inputmethod.MBoard",
+        "com.jeffreythaw.inputmethod.MBoard.Burmese",
+        "com.jeffreythaw.inputmethod.MBoard.English",
     ]
 
     var burmeseMode: TISInputSource?

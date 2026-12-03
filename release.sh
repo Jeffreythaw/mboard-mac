@@ -32,7 +32,7 @@ else
         MBoard/*.swift MBoard/Core/*.swift \
         -o "$APP/Contents/MacOS/MBoard"
     sed -e 's/\$(EXECUTABLE_NAME)/MBoard/g' \
-        -e 's/\$(PRODUCT_BUNDLE_IDENTIFIER)/com.eimg.inputmethod.MBoard/g' \
+        -e 's/\$(PRODUCT_BUNDLE_IDENTIFIER)/com.jeffreythaw.inputmethod.MBoard/g' \
         -e 's/\$(MACOSX_DEPLOYMENT_TARGET)/14.0/g' \
         MBoard/Info.plist > "$APP/Contents/Info.plist"
     cp -R MBoard/Resources/* "$APP/Contents/Resources/"

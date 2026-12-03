@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 APP_BUNDLE="build/Build/Products/Release/MBoard.app"
 REGISTER_SRC="tools/mboard-register.swift"
 REGISTER_BIN="build/mboard-register"
-BURMESE_ID="com.eimg.inputmethod.MBoard.Burmese"
+BURMESE_ID="com.jeffreythaw.inputmethod.MBoard.Burmese"
 
 if [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
     echo "Building MBoard.app (Release) with xcodebuild..."
@@ -25,7 +25,7 @@ else
         MBoard/*.swift MBoard/Core/*.swift \
         -o "$APP_BUNDLE/Contents/MacOS/MBoard"
     sed -e 's/\$(EXECUTABLE_NAME)/MBoard/g' \
-        -e 's/\$(PRODUCT_BUNDLE_IDENTIFIER)/com.eimg.inputmethod.MBoard/g' \
+        -e 's/\$(PRODUCT_BUNDLE_IDENTIFIER)/com.jeffreythaw.inputmethod.MBoard/g' \
         -e 's/\$(MACOSX_DEPLOYMENT_TARGET)/14.0/g' \
         MBoard/Info.plist > "$APP_BUNDLE/Contents/Info.plist"
     cp -R MBoard/Resources/* "$APP_BUNDLE/Contents/Resources/"

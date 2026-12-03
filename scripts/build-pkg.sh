@@ -109,7 +109,7 @@ rm -f "$OUT_PKG"
 pkgbuild \
     --root "$STAGE_DIR/payload" \
     --scripts "$STAGE_DIR/scripts" \
-    --identifier "com.eimg.inputmethod.MBoard.pkg" \
+    --identifier "com.jeffreythaw.inputmethod.MBoard.pkg" \
     --version "$VERSION" \
     --install-location "/" \
     "$OUT_PKG"
