@@ -40,6 +40,11 @@ cp -R "$APP_BUNDLE" "$DEST_APP"
 rm -rf "$APP_BUNDLE"
 codesign --force --deep --sign - "$DEST_APP"
 
+# Launch once so IMK/TIS see a live server before Enable (otherwise Enable can no-op
+# until System Settings “Allow … to enable MBoard?” is answered).
+open "$DEST_APP" 2>/dev/null || true
+sleep 1
+
 swift -framework Carbon - "$DEST_APP" << 'SWIFT'
 import Carbon
 import Foundation
