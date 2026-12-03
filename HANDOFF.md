@@ -16,7 +16,7 @@ Ko Jeffrey wants a macOS Burmese input method (InputMethodKit) to replace KeyMag
 - KeyMagic user files removed and KeyMagic input source disabled.
 
 ## Done but NOT verified at runtime
-- Dual modes "MBoard English" (EN) and "MBoard မြန်မာ" (မြ) declared in Info.plist ComponentInputModeDict. Last check showed only com.eimg.inputmethod.MBoard as enabled, NOT the .English / .Burmese modes, even though TISEnableInputSource returned 0. Check System Settings > Keyboard > Input Sources, and fix Info.plist/registration if the modes do not appear.
+- Dual modes "MBoard English" (EN) and "MBoard မြန်မာ" (မြ) declared in Info.plist ComponentInputModeDict. Last check showed only com.jeffreythaw.inputmethod.MBoard as enabled, NOT the .English / .Burmese modes, even though TISEnableInputSource returned 0. Check System Settings > Keyboard > Input Sources, and fix Info.plist/registration if the modes do not appear.
 - Shift+Space switch (client.selectMode) and setValue(forTag:) language detection: untested.
 - English suggestions (SmartSuggester.englishSuggestions via NSSpellChecker + MBoardCore): untested in a real app. English mode only observes keys (returns false) and never inserts text itself.
 - Masterpiece font bundled in Resources and registered at launch (CTFontManagerRegisterFontsForURL .process), used in CandidatesPanel. Popup rendering untested. Font default for typed text in other apps is NOT possible from an IME (the host app picks the font). Tell the user.
@@ -35,5 +35,5 @@ Ko Jeffrey wants a macOS Burmese input method (InputMethodKit) to replace KeyMag
 - The user writes Burmese: reply in Burmese with English technical terms.
 
 ## Updates
-- **2 Dec 2026**: Option (b) chosen — dead multi-mode code (`englishModeID`, `burmeseModeID`, `setValue(forTag:)`) removed; single-mode (`com.eimg.inputmethod.MBoard`) + in-app `Shift+Space` toggle kept.
+- **2 Dec 2026**: Option (b) chosen — dead multi-mode code (`englishModeID`, `burmeseModeID`, `setValue(forTag:)`) removed; single-mode (`com.jeffreythaw.inputmethod.MBoard`) + in-app `Shift+Space` toggle kept.
 - **2 Dec 2026 (later)**: Restored real TSM modes for **system Input menu icons only** — `ComponentInputModeDict` + `MBoardMY.tiff` (M) / `MBoardEN.tiff` (E); in-app language still toggled via ⇧Space, which now also `selectMode`s so the menu icon flips. `ModeNameVisible` forced off on install.

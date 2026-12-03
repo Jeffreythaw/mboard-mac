@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Bundle ID renamed to `com.jeffreythaw.inputmethod.MBoard`** (`.Burmese`, `.English`, `.pkg`, and queue `com.jeffreythaw.mboard.learned-words`). Learned words and `ai-config` in `~/Library/Application Support/MBoard/` are kept automatically. Existing users should run this one-time migration and cleanup in order:
+  1. Quit MBoard: `killall MBoard`
+  2. Migrate preferences first: `defaults export com.eimg.inputmethod.MBoard - | defaults import com.jeffreythaw.inputmethod.MBoard -`
+  3. Only after step 2 succeeds, remove the old preferences domain: `defaults delete com.eimg.inputmethod.MBoard`
+  4. If previously installed via `.pkg`: `sudo pkgutil --forget com.eimg.inputmethod.MBoard.pkg`
+  5. Remove the old MBoard entry in **System Settings → Keyboard → Input Sources**, then re-add the new MBoard (or run `install.sh` / the new `.pkg`)
+  6. Refresh the menu agent: `killall TextInputMenuAgent`
+
 ## 0.3.0
 
 - **Pkg postinstall chown (zsh)** — `chown -R "$CONSOLE_USER:staff"` aborted with `bad substitution` under `#!/bin/zsh` (`:staff` parsed as a modifier). Use `"${CONSOLE_USER}:staff"` so root installs finish register/enable instead of leaving a root-owned partial app.
@@ -11,7 +19,7 @@
 - **Rewrite menu-bar ✦ activity badge** — `RewriteActivity` (`idle` / `sending` / `success` / `failure`) drives a ✦ overlay on the keyboard status icon via `StatusBarController.setRewriteActivity` + `KeyboardIconRenderer` / `AccentPalette`. RewriteController hooks pending → sending, variants → success flash, errors → failure flash (1.2s clear, no leaked timers). Inactive = no badge; Reduce Motion / animation off keep a **static** ✦ while sending; Differentiate Without Colour still draws ✦ (black on template). Icon-only length unchanged. Foundation-only badge helpers covered in rewrite tests. Optional: AI Smart Suggestions show the same ✦ only when the post-debounce fetch exceeds 300ms (never overrides an active Rewrite).
 - **Shared AccentPalette** — one AppKit palette for the colourful menu-bar keyboard and CandidatesPanel tone hints (MM flag yellow/green/red, EN blue/cyan/violet; light-bar ×0.82). Friendly / Professional / Brief map to rows 0 / 1 / 2; AI ✦ uses row 0; error `!` is systemRed; confirm `?` is systemOrange. Unselected hint ✦/tone use the accent; selected rows keep `selectedMenuItemTextColor` and show a 6pt accent pill. Foundation-only `AccentRole` / `ToneAccent` stay in Core for Linux tests.
 - **Pkg/install registration helper** — `tools/mboard-register.swift` compiles to `build/mboard-register` (Carbon / Core Foundation). `scripts/build-pkg.sh` ships the binary in the pkg; `postinstall` runs it as the console user, logs to `/tmp/mboard-install.log`, and no longer uses `swift -e` on end-user machines. Enable is still one-shot per id (never re-Enable already-enabled sources) then `TISSelect` Burmese.
-- **Install waits for Burmese mode** — after `open` of the installed app, `install.sh` / `install-latest.sh` poll ≤~10s until `TISCreateInputSourceList` finds `com.eimg.inputmethod.MBoard.Burmese` (clear timeout message if still missing).
+- **Install waits for Burmese mode** — after `open` of the installed app, `install.sh` / `install-latest.sh` poll ≤~10s until `TISCreateInputSourceList` finds `com.jeffreythaw.inputmethod.MBoard.Burmese` (clear timeout message if still missing).
 - **ModeNameVisible left to the user** — install scripts no longer force `ModeNameVisible=false`. Restored menu item **Show System Input Source Name** to toggle it (relaunches `TextInputMenuAgent`).
 - **Rewrite beginRewrite guards** — Secure Input (`IsSecureEventInputEnabled`) refuses before any host/clipboard snapshot with a non-insertable error row (“Secure input is on — Rewrite disabled”). Extra Foundation-only secret refusal (`RewriteSecretGuard`): Luhn 13–19 digit runs (Arabic + Myanmar), API prefixes (`sk-` / `AIza` / `ghp_` / `xox[bp]-` / `AKIA`), and `password` / `passcode` / `otp` / `pin` within 20 chars of a digit or mixed alnum token — same error-row path, never a modal. Digit/time masking unchanged.
 - **Rewrite allow-all compensating controls** — shipped `deniedBundleIDs` for Keychain Access, Passwords, and major password managers (deny always beats allow/allow-all; missing JSON key → defaults). Legacy allowlist migration clears **only** the exact 9 pre-allow-all ids (custom restrict lists preserved). Browsers still confirm every session; other apps persist confirmations (`Reset Rewrite App Permissions` clears). Confirm rows use a short app name (bundle-id fallback).
