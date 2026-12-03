@@ -102,9 +102,11 @@ final class StatusBarController: NSObject {
             self?.rebuildMenu()
         }
 
-        // Phase-2 AI Smart Suggestions ✦: arm only when Rewrite is idle.
-        AISuggester.shared.shouldArmSuggestionBadge = {
-            !RewriteController.shared.isActive
+        // Phase-2 AI Smart Suggestions ✦: arm only when Rewrite is idle
+        // (and not during a success/failure flash).
+        AISuggester.shared.shouldArmSuggestionBadge = { [weak self] in
+            guard let self else { return false }
+            return !RewriteController.shared.isActive && self.rewriteActivity == .idle
         }
         AISuggester.shared.onSuggestionBadge = { [weak self] arm in
             guard let self else { return }
