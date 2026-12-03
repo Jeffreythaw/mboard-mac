@@ -469,6 +469,63 @@ import Foundation
             )
         }
 
+        // --- RewriteActivity menu-bar ✦ badge (Foundation-only) ---
+        do {
+            check(
+                "idle never shows",
+                !RewriteActivityBadge.shouldShow(activity: .idle, isActiveInputSource: true)
+            )
+            check(
+                "inactive never shows sending",
+                !RewriteActivityBadge.shouldShow(activity: .sending, isActiveInputSource: false)
+            )
+            check(
+                "active sending shows",
+                RewriteActivityBadge.shouldShow(activity: .sending, isActiveInputSource: true)
+            )
+            check(
+                "active success shows",
+                RewriteActivityBadge.shouldShow(activity: .success, isActiveInputSource: true)
+            )
+            check(
+                "active failure shows",
+                RewriteActivityBadge.shouldShow(activity: .failure, isActiveInputSource: true)
+            )
+            check("sending accent → ai", RewriteActivityBadge.accentRole(for: .sending) == .ai)
+            check("success accent → ai", RewriteActivityBadge.accentRole(for: .success) == .ai)
+            check("failure accent → error", RewriteActivityBadge.accentRole(for: .failure) == .error)
+            check("idle accent → nil", RewriteActivityBadge.accentRole(for: .idle) == nil)
+            check(
+                "sending static alpha is 1",
+                RewriteActivityBadge.badgeAlpha(
+                    activity: .sending,
+                    phase: 3,
+                    phaseCount: 8,
+                    animate: false
+                ) == 1
+            )
+            let pulsed = RewriteActivityBadge.badgeAlpha(
+                activity: .sending,
+                phase: 0,
+                phaseCount: 8,
+                animate: true
+            )
+            check("sending pulse in range", pulsed >= 0.55 && pulsed <= 1.0)
+            check(
+                "success alpha is 1",
+                RewriteActivityBadge.badgeAlpha(
+                    activity: .success,
+                    phase: 2,
+                    phaseCount: 8,
+                    animate: true
+                ) == 1
+            )
+            check(
+                "suggestion delay is 300ms",
+                abs(RewriteActivityBadge.suggestionBadgeDelaySeconds - 0.3) < 0.0001
+            )
+        }
+
         precondition(fails == 0, "\(fails) rewrite test(s) failed")
         print("All rewrite tests passed")
     }

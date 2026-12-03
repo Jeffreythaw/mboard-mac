@@ -50,6 +50,7 @@ final class RewriteController {
         clipboardPollTask = nil
         restoreClipboardIfNeeded()
         phase = .idle
+        StatusBarController.shared.setRewriteActivity(.idle)
         AISuggester.shared.cancelPending()
     }
 
@@ -65,12 +66,14 @@ final class RewriteController {
         cancel()
 
         guard AISuggester.shared.isReady else {
+            StatusBarController.shared.setRewriteActivity(.failure)
             present([.rewriteError("Key missing — Configure AI…", actionID: "configure")], caret)
             return
         }
 
         // Before any host/clipboard snapshot: Secure Input means we must not read draft text.
         if IsSecureEventInputEnabled() {
+            StatusBarController.shared.setRewriteActivity(.failure)
             present([.rewriteError("Secure input is on — Rewrite disabled")], caret)
             return
         }
@@ -80,6 +83,7 @@ final class RewriteController {
 
         guard !bundleID.isEmpty, cfg.isAllowed(bundleID: bundleID) else {
             RewriteCounters.increment(.allowlistRefuse)
+            StatusBarController.shared.setRewriteActivity(.failure)
             present([.rewriteError("Rewrite not enabled for this app")], caret)
             return
         }
@@ -103,6 +107,7 @@ final class RewriteController {
         // guidance when the compose field is empty or unreadable — that looks like a hang
         // after the first successful rewrite (caret collapsed + IME buffer cleared).
         if cfg.isTierA(bundleID: bundleID) {
+            StatusBarController.shared.setRewriteActivity(.failure)
             present([.rewriteError("Select draft text, then retry")], caret)
             return
         }
@@ -241,6 +246,7 @@ final class RewriteController {
             guard let self else { return }
             if case .awaitingClipboardCopy = self.phase {
                 self.cancel()
+                StatusBarController.shared.setRewriteActivity(.failure)
                 present([.rewriteError("Copy timed out — try again")], caret)
             }
         }
@@ -258,6 +264,7 @@ final class RewriteController {
         // Defense in depth (confirm paths): never send while Secure Input is on.
         if IsSecureEventInputEnabled() {
             phase = .idle
+            StatusBarController.shared.setRewriteActivity(.failure)
             restorePasteboard(savedClipboard)
             present([.rewriteError("Secure input is on — Rewrite disabled")], caret)
             return
@@ -275,6 +282,7 @@ final class RewriteController {
             case .secret: msg = "Looks like a secret — Rewrite disabled"
             }
             phase = .idle
+            StatusBarController.shared.setRewriteActivity(.failure)
             restorePasteboard(savedClipboard)
             present([.rewriteError(msg)], caret)
             return
@@ -282,6 +290,7 @@ final class RewriteController {
 
         let mask = RewriteMasking.mask(snapshot.text)
         phase = .pending(snapshot: snapshot, mask: mask)
+        StatusBarController.shared.setRewriteActivity(.sending)
         pendingSavedClipboard = savedClipboard
         present([.rewriteGuidance("Rewriting…", actionID: "dismiss")], caret)
 
@@ -305,10 +314,13 @@ final class RewriteController {
                 self.pendingSavedClipboard = nil
                 switch failure {
                 case .cancelled:
+                    StatusBarController.shared.setRewriteActivity(.idle)
                     return
                 case .disabledOrMissingKey, .keyRejected:
+                    StatusBarController.shared.setRewriteActivity(.failure)
                     present([.rewriteError(failure.toastMessage, actionID: "configure")], caret)
                 case .network, .httpStatus, .modelUnavailable, .badResponse:
+                    StatusBarController.shared.setRewriteActivity(.failure)
                     present([.rewriteError(failure.toastMessage)], caret)
                 }
                 return
@@ -335,6 +347,7 @@ final class RewriteController {
             guard !rows.isEmpty else {
                 RewriteCounters.increment(.rejectMask)
                 self.phase = .idle
+                StatusBarController.shared.setRewriteActivity(.failure)
                 self.restorePasteboard(self.pendingSavedClipboard)
                 self.pendingSavedClipboard = nil
                 present([.rewriteError("Rewrite failed — placeholders mismatch")], caret)
@@ -342,6 +355,7 @@ final class RewriteController {
             }
 
             self.phase = .showingVariants(snapshot: snap, mask: maskResult, targetEnglish: targetEnglish)
+            StatusBarController.shared.setRewriteActivity(.success)
             present(rows, caret)
         }
     }
@@ -359,6 +373,7 @@ final class RewriteController {
             client.insertText(text, replacementRange: notFoundRange)
             RewriteCounters.increment(.accept)
             phase = .idle
+            StatusBarController.shared.setRewriteActivity(.idle)
             return
         }
 
@@ -370,6 +385,7 @@ final class RewriteController {
                     client.insertText(text, replacementRange: range)
                 } else {
                     phase = .idle
+                    StatusBarController.shared.setRewriteActivity(.failure)
                     pendingSavedClipboard = nil
                     present([.rewriteError("Text changed — rewrite cancelled")], caret)
                     return
@@ -387,6 +403,7 @@ final class RewriteController {
                         client.insertText(text, replacementRange: notFoundRange)
                     } else {
                         phase = .idle
+                        StatusBarController.shared.setRewriteActivity(.failure)
                         pendingSavedClipboard = nil
                         present([.rewriteError("Text changed — rewrite cancelled")], caret)
                         return
@@ -400,6 +417,7 @@ final class RewriteController {
             restorePasteboard(pendingSavedClipboard)
             pendingSavedClipboard = nil
             phase = .idle
+            StatusBarController.shared.setRewriteActivity(.idle)
             CandidatesPanel.shared.hide()
 
         case .clipboard:
@@ -424,6 +442,7 @@ final class RewriteController {
                     }
                     self.pendingSavedClipboard = nil
                     self.phase = .idle
+                    StatusBarController.shared.setRewriteActivity(.idle)
                 }
             }
         }

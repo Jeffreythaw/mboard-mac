@@ -8,6 +8,7 @@ final class StatusBarController: NSObject {
 
     private var statusItem: NSStatusItem?
     private var timer: Timer?
+    private var rewriteBadgeClearTimer: Timer?
     private var frameIndex = 0
     /// Colour frames per language (MM = Myanmar-flag palette, EN = blue/cyan/violet).
     private var colorFrames: [Language: [NSImage]] = [:]
@@ -15,6 +16,7 @@ final class StatusBarController: NSObject {
     /// macOS asks to differentiate without colour.
     private var frames: [NSImage] = []
     private var lastTypeTime: Date = .distantPast
+    private(set) var rewriteActivity: RewriteActivity = .idle
 
     private(set) var currentLanguage: Language = .burmese
     private(set) var isActiveInputSource: Bool = false
@@ -105,6 +107,8 @@ final class StatusBarController: NSObject {
         guard isActiveInputSource != active else { return }
         isActiveInputSource = active
         if !active { frameIndex = 0 }
+        // Inactive never draws a badge (see RewriteActivityBadge.shouldShow); state stays
+        // so a mid-flight rewrite can re-show ✦ when MBoard becomes active again.
         updateAppearance()
         rebuildMenu()
     }
@@ -117,6 +121,30 @@ final class StatusBarController: NSObject {
 
     func pulseTyping() {
         lastTypeTime = Date()
+    }
+
+    /// Drive the menu-bar ✦ badge for AI Rewrite (sending / brief success / failure).
+    /// Success and failure auto-clear to idle; sending stays until the next call.
+    /// Reduce Motion / animation-off still show a static ✦ while sending.
+    func setRewriteActivity(_ activity: RewriteActivity) {
+        rewriteBadgeClearTimer?.invalidate()
+        rewriteBadgeClearTimer = nil
+        rewriteActivity = activity
+        updateAppearance()
+        guard activity == .success || activity == .failure else { return }
+        let delay = RewriteActivityBadge.resultFlashSeconds
+        rewriteBadgeClearTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard self.rewriteActivity == activity else { return }
+                self.rewriteActivity = .idle
+                self.rewriteBadgeClearTimer = nil
+                self.updateAppearance()
+            }
+        }
+        if let rewriteBadgeClearTimer {
+            RunLoop.main.add(rewriteBadgeClearTimer, forMode: .common)
+        }
     }
 
     func refreshMenu() {
@@ -241,18 +269,53 @@ final class StatusBarController: NSObject {
         button.imagePosition = .imageOnly
         button.title = ""
         button.attributedTitle = NSAttributedString(string: "")
-        if shouldUseColorIcon, let set = colorFrames[currentLanguage], set.indices.contains(frameIndex) {
-            button.image = set[frameIndex]
+        let useColor = shouldUseColorIcon
+        let base: NSImage?
+        if useColor, let set = colorFrames[currentLanguage], set.indices.contains(frameIndex) {
+            base = set[frameIndex]
         } else if frames.indices.contains(frameIndex) {
-            button.image = frames[frameIndex]
+            base = frames[frameIndex]
+        } else {
+            base = nil
+        }
+        if let base {
+            let showBadge = RewriteActivityBadge.shouldShow(
+                activity: rewriteActivity,
+                isActiveInputSource: isActiveInputSource
+            )
+            if showBadge {
+                let animateBadge = animationEnabled
+                    && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                button.image = KeyboardIconRenderer.badged(
+                    base,
+                    activity: rewriteActivity,
+                    language: currentLanguage,
+                    colored: useColor,
+                    phase: frameIndex,
+                    animate: animateBadge
+                )
+            } else {
+                button.image = base
+            }
         }
         button.appearsDisabled = !isActiveInputSource
         if isActiveInputSource {
             let lang = currentLanguage == .burmese ? "MM" : "EN"
+            let activityHint: String
+            switch rewriteActivity {
+            case .idle:
+                activityHint = ""
+            case .sending:
+                activityHint = " — Rewriting…"
+            case .success:
+                activityHint = " — Rewrite ready"
+            case .failure:
+                activityHint = " — Rewrite failed"
+            }
             if let upd = UpdateChecker.shared.availableUpdate {
                 button.toolTip = "MBoard (\(lang)) — Update v\(upd.version) available!"
             } else {
-                button.toolTip = "MBoard (\(lang)) — ⇧Space to switch"
+                button.toolTip = "MBoard (\(lang)) — ⇧Space to switch\(activityHint)"
             }
         } else if let upd = UpdateChecker.shared.availableUpdate {
             button.toolTip = "MBoard is inactive — Update v\(upd.version) available!"
@@ -660,6 +723,56 @@ private enum KeyboardIconRenderer {
             return true
         }
         img.isTemplate = true
+        return img
+    }
+
+    // MARK: Rewrite ✦ badge overlay
+
+    /// Composites a ✦ badge onto a keyboard frame. Colored icons use AccentPalette;
+    /// monochrome / Differentiate Without Colour still draw ✦ in black so the glyph
+    /// remains when colour is unavailable. Sending can pulse when `animate` is true.
+    static func badged(
+        _ base: NSImage,
+        activity: RewriteActivity,
+        language: Language,
+        colored: Bool,
+        phase: Int,
+        animate: Bool
+    ) -> NSImage {
+        guard let role = RewriteActivityBadge.accentRole(for: activity) else { return base }
+        let alpha = RewriteActivityBadge.badgeAlpha(
+            activity: activity,
+            phase: phase,
+            phaseCount: phaseCount,
+            animate: animate
+        )
+        let img = NSImage(size: size, flipped: false) { _ in
+            let rect = NSRect(origin: .zero, size: size)
+            base.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+
+            let dark = isDarkMenuBar()
+            let color: NSColor
+            if colored {
+                color = AccentPalette.color(role, language: language, dark: dark, alpha: CGFloat(alpha))
+            } else {
+                // Keep the glyph when Differentiate Without Colour / color toggle is off.
+                color = NSColor.black.withAlphaComponent(CGFloat(alpha))
+            }
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 8.5, weight: .bold),
+                .foregroundColor: color,
+            ]
+            let glyph = "✦" as NSString
+            let glyphSize = glyph.size(withAttributes: attrs)
+            let origin = NSPoint(
+                x: size.width - glyphSize.width - 0.5,
+                y: size.height - glyphSize.height - 0.2
+            )
+            glyph.draw(at: origin, withAttributes: attrs)
+            return true
+        }
+        // Colored badge (or colored base) must not be a template; black-on-mono stays template.
+        img.isTemplate = base.isTemplate && !colored
         return img
     }
 }
