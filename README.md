@@ -42,9 +42,11 @@ zsh ./install.sh && killall TextInputMenuAgent 2>/dev/null || true
 
 ```zsh
 # After a Release build of MBoard.app:
-zsh ./scripts/build-pkg.sh v0.2.2
-# → build/MBoard-v0.2.2.pkg  (embeds build/mboard-register; postinstall logs to /tmp/mboard-install.log)
+zsh ./scripts/build-pkg.sh v0.3.0
+# → build/MBoard-v0.3.0.pkg  (embeds build/mboard-register; postinstall logs to /tmp/mboard-install.log)
 ```
+
+**Signing caveat:** release scripts ad-hoc sign with `codesign --sign -`; the `.pkg` is **not** notarized. On another Mac, Gatekeeper will block a normal double-click — right-click → **Open** the first time. Shipping to end users needs an Apple Developer ID, `productsign`, and `notarytool`.
 
 Install does **not** force `ModeNameVisible` off. Use the menu bar item → **Show System Input Source Name** if you want the system Input menu label visible or hidden.
 
