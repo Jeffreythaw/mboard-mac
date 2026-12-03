@@ -28,6 +28,7 @@
 		BB0000260000000000000026 /* RewriteController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000260000000000000026 /* RewriteController.swift */; };
 		BB0000270000000000000027 /* RewriteMasking.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000270000000000000027 /* RewriteMasking.swift */; };
 		BB0000280000000000000028 /* RewriteConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000280000000000000028 /* RewriteConfig.swift */; };
+		BB0000370000000000000037 /* AIKeyPool.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000370000000000000037 /* AIKeyPool.swift */; };
 		BB0000290000000000000029 /* RewriteResponse.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000290000000000000029 /* RewriteResponse.swift */; };
 		BB0000300000000000000030 /* rewrite-config.json in Resources */ = {isa = PBXBuildFile; fileRef = AA0000300000000000000030 /* rewrite-config.json */; };
 		BB0000310000000000000031 /* HostProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000310000000000000031 /* HostProbe.swift */; };
@@ -66,6 +67,7 @@
 		AA0000260000000000000026 /* RewriteController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewriteController.swift; sourceTree = "<group>"; };
 		AA0000270000000000000027 /* RewriteMasking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewriteMasking.swift; sourceTree = "<group>"; };
 		AA0000280000000000000028 /* RewriteConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewriteConfig.swift; sourceTree = "<group>"; };
+		AA0000370000000000000037 /* AIKeyPool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIKeyPool.swift; sourceTree = "<group>"; };
 		AA0000290000000000000029 /* RewriteResponse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewriteResponse.swift; sourceTree = "<group>"; };
 		AA0000300000000000000030 /* rewrite-config.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "rewrite-config.json"; sourceTree = "<group>"; };
 		AA0000310000000000000031 /* HostProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostProbe.swift; sourceTree = "<group>"; };
@@ -146,6 +148,7 @@
 				AA0000270000000000000027 /* RewriteMasking.swift */,
 				AA0000320000000000000032 /* RewriteSecretGuard.swift */,
 				AA0000280000000000000028 /* RewriteConfig.swift */,
+				AA0000370000000000000037 /* AIKeyPool.swift */,
 				AA0000290000000000000029 /* RewriteResponse.swift */,
 			);
 			path = Core;
@@ -268,6 +271,7 @@
 				BB0000270000000000000027 /* RewriteMasking.swift in Sources */,
 				BB0000320000000000000032 /* RewriteSecretGuard.swift in Sources */,
 				BB0000280000000000000028 /* RewriteConfig.swift in Sources */,
+				BB0000370000000000000037 /* AIKeyPool.swift in Sources */,
 				BB0000290000000000000029 /* RewriteResponse.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -316,7 +316,7 @@ final class RewriteController {
                 case .cancelled:
                     StatusBarController.shared.setRewriteActivity(.idle)
                     return
-                case .disabledOrMissingKey, .keyRejected:
+                case .disabledOrMissingKey, .keyRejected, .quotaExceeded:
                     StatusBarController.shared.setRewriteActivity(.failure)
                     present([.rewriteError(failure.toastMessage, actionID: "configure")], caret)
                 case .network, .httpStatus, .modelUnavailable, .badResponse:

@@ -709,7 +709,7 @@ final class MBoardInputController: IMKInputController {
         UserDefaults.standard.set(!cfg.enabled, forKey: "aiExplicitlyDisabled")
         AISuggester.shared.saveConfig(cfg)
         StatusBarController.shared.refreshMenu()
-        if cfg.enabled && cfg.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if cfg.enabled && !cfg.hasAPIKey {
             NSWorkspace.shared.open(AISuggester.shared.configURL)
         }
     }

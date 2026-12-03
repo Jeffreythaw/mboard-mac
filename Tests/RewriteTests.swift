@@ -653,6 +653,45 @@ import Foundation
             check("glow clamps at peak", abs(over - 1.0) < 0.0001)
         }
 
+        // --- AIKeyPool & AIKeyRotator (header auth + 3-key rotation) ---
+        do {
+            check(
+                "resolveKeys legacy single apiKey",
+                AIKeyPool.resolveKeys(apiKey: " k1 ", apiKeys: nil) == ["k1"]
+            )
+            check(
+                "resolveKeys 3-key pool skips blanks",
+                AIKeyPool.resolveKeys(apiKey: "", apiKeys: ["k1", "  ", "k2", "k3"]) == ["k1", "k2", "k3"]
+            )
+            check(
+                "resolveKeys deduplicates legacy + pool",
+                AIKeyPool.resolveKeys(apiKey: "k1", apiKeys: ["k1", "k2", "k3", "k2"]) == ["k1", "k2", "k3"]
+            )
+            check(
+                "resolveKeys prepends legacy when distinct",
+                AIKeyPool.resolveKeys(apiKey: "legacy", apiKeys: ["k2", "k3"]) == ["legacy", "k2", "k3"]
+            )
+            let url = AIKeyPool.geminiGenerateContentURL(model: "gemini-3.5-flash-lite")
+            check("gemini URL valid", url != nil)
+            check("gemini URL has no query key", !(url?.absoluteString.contains("key=") ?? true))
+            check("gemini header name", AIKeyPool.geminiHeaderName == "x-goog-api-key")
+            check("quota error HTTP 429", AIKeyPool.isQuotaError(statusCode: 429))
+            check("quota error RESOURCE_EXHAUSTED", AIKeyPool.isQuotaError(statusCode: 400, status: "RESOURCE_EXHAUSTED"))
+            check("quota error message", AIKeyPool.isQuotaError(statusCode: 400, message: "Quota exceeded for project"))
+            check("non-quota HTTP 500", !AIKeyPool.isQuotaError(statusCode: 500, status: "INTERNAL"))
+
+            var rot = AIKeyRotator()
+            check("rotator starts at 0", rot.orderedIndices(count: 3) == [0, 1, 2])
+            rot.advanceAfterFailure(index: 0, count: 3)
+            check("rotator advances to 1", rot.orderedIndices(count: 3) == [1, 2, 0])
+            rot.recordSuccess(index: 1, count: 3)
+            check("rotator stays on working key 1", rot.orderedIndices(count: 3) == [1, 2, 0])
+            rot.advanceAfterFailure(index: 2, count: 3)
+            check("rotator wraps to 0", rot.orderedIndices(count: 3) == [0, 1, 2])
+            rot.recordSuccess(index: 2, count: 3)
+            check("rotator clamps safely if key count shrinks", rot.orderedIndices(count: 1) == [0])
+        }
+
         precondition(fails == 0, "\(fails) rewrite test(s) failed")
         print("All rewrite tests passed")
     }

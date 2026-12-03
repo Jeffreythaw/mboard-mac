@@ -235,8 +235,7 @@ final class AIUserLearner {
             return
         }
         let cfg = AISuggester.shared.loadConfig()
-        let key = cfg.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard cfg.enabled, !key.isEmpty else {
+        guard cfg.enabled, cfg.hasAPIKey else {
             if userInitiated {
                 showAlert(
                     title: "AI Key Required",
@@ -286,7 +285,6 @@ final class AIUserLearner {
             )
             guard let raw = await AISuggester.requestRawText(
                 cfg: cfg,
-                apiKey: key,
                 prompt: prompt,
                 maxTokens: 600,
                 timeout: 12.0

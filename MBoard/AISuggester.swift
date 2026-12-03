@@ -6,7 +6,16 @@ struct AIConfig: Codable {
     var provider: String      // "gemini" or "openai-compatible"
     var model: String         // e.g. "gemini-3.5-flash-lite"
     var apiKey: String
+    var apiKeys: [String]?    // optional multi-key pool (e.g. 3 Gemini keys for quota rotation)
     var baseURL: String       // used when provider == "openai-compatible"
+
+    var resolvedAPIKeys: [String] {
+        AIKeyPool.resolveKeys(apiKey: apiKey, apiKeys: apiKeys)
+    }
+
+    var hasAPIKey: Bool {
+        !resolvedAPIKeys.isEmpty
+    }
 }
 
 /// User-safe failure reason for AI raw requests (never includes secrets).
@@ -16,8 +25,18 @@ enum AIRequestFailure: Error, Equatable {
     case httpStatus(Int)
     case modelUnavailable
     case keyRejected
+    case quotaExceeded
     case badResponse
     case cancelled
+
+    var shouldRotateKey: Bool {
+        switch self {
+        case .quotaExceeded, .keyRejected:
+            return true
+        default:
+            return false
+        }
+    }
 
     var toastMessage: String {
         switch self {
@@ -29,6 +48,8 @@ enum AIRequestFailure: Error, Equatable {
             return "AI model unavailable — update AI config"
         case .keyRejected:
             return "AI key rejected — Configure AI…"
+        case .quotaExceeded:
+            return "AI quota reached — try again or add key"
         case .badResponse:
             return "Rewrite failed — bad AI response"
         case .httpStatus:
@@ -72,6 +93,7 @@ final class AISuggester {
             provider: "gemini",
             model: Self.defaultGeminiModel,
             apiKey: "",
+            apiKeys: ["", "", ""],
             baseURL: "https://api.openai.com/v1/chat/completions"
         )
         AIUserLearner.writePrivateJSON(template, to: configURL)
@@ -85,6 +107,8 @@ final class AISuggester {
         "gemini-2.0-flash-lite",
         "gemini-2.0-flash",
     ]
+    private static let rotatorLock = NSLock()
+    private static var keyRotator = AIKeyRotator()
 
     func loadConfig() -> AIConfig {
         ensureDefaultConfigFile()
@@ -95,14 +119,14 @@ final class AISuggester {
                 provider: "gemini",
                 model: Self.defaultGeminiModel,
                 apiKey: "",
+                apiKeys: ["", "", ""],
                 baseURL: ""
             )
         }
         // Keep local key file owner-only even if an older install wrote 0644.
         AIUserLearner.ensurePrivateFilePermissions(at: configURL)
         var dirty = false
-        let key = cfg.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !cfg.enabled && !key.isEmpty && !UserDefaults.standard.bool(forKey: "aiExplicitlyDisabled") {
+        if !cfg.enabled && cfg.hasAPIKey && !UserDefaults.standard.bool(forKey: "aiExplicitlyDisabled") {
             cfg.enabled = true
             dirty = true
         }
@@ -120,7 +144,7 @@ final class AISuggester {
 
     var isReady: Bool {
         let cfg = loadConfig()
-        return cfg.enabled && !cfg.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return cfg.enabled && cfg.hasAPIKey
     }
 
     func cancelPending() {
@@ -153,8 +177,7 @@ final class AISuggester {
     ) {
         cancelPending()
         let cfg = loadConfig()
-        let key = cfg.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard cfg.enabled, !key.isEmpty else {
+        guard cfg.enabled, cfg.hasAPIKey else {
             onResult(.failure(.disabledOrMissingKey))
             return
         }
@@ -167,7 +190,6 @@ final class AISuggester {
             )
             let outcome = await Self.requestRawTextDetailed(
                 cfg: cfg,
-                apiKey: key,
                 prompt: prompt,
                 maxTokens: maxTokens,
                 timeout: timeout
@@ -217,8 +239,7 @@ final class AISuggester {
     ) {
         cancelPending()
         let cfg = loadConfig()
-        let key = cfg.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard cfg.enabled, !key.isEmpty, prefix.unicodeScalars.count >= 2 else { return }
+        guard cfg.enabled, cfg.hasAPIKey, prefix.unicodeScalars.count >= 2 else { return }
 
         // Privacy guard: never send strings containing digits, emails, or URLs
         guard !prefix.contains(where: { $0.isNumber || "@:/\\".contains($0) }) else { return }
@@ -243,7 +264,6 @@ final class AISuggester {
 
             let words = await Self.fetchFromAPI(
                 cfg: cfg,
-                apiKey: key,
                 prefix: prefix,
                 previousWord: previousWord,
                 language: language,
@@ -296,7 +316,6 @@ final class AISuggester {
 
     private static func fetchFromAPI(
         cfg: AIConfig,
-        apiKey: String,
         prefix: String,
         previousWord: String?,
         language: Language,
@@ -306,7 +325,7 @@ final class AISuggester {
         let stylePart = userStyleContext.map { "\($0) " } ?? ""
         let contextPart = previousWord.map { "Preceding word: \"\($0)\". " } ?? ""
         let prompt = "\(stylePart)\(contextPart)Suggest 3 natural \(langName) words or short 2-word phrases that start with the exact prefix \"\(prefix)\". Output ONLY a JSON array of strings, nothing else."
-        guard let raw = await requestRawText(cfg: cfg, apiKey: apiKey, prompt: prompt, maxTokens: 60, timeout: 2.5) else {
+        guard let raw = await requestRawText(cfg: cfg, prompt: prompt, maxTokens: 60, timeout: 2.5) else {
             return []
         }
         return parseStringArray(from: raw)
@@ -314,14 +333,12 @@ final class AISuggester {
 
     static func requestRawText(
         cfg: AIConfig,
-        apiKey: String,
         prompt: String,
         maxTokens: Int,
         timeout: TimeInterval
     ) async -> String? {
         switch await requestRawTextDetailed(
             cfg: cfg,
-            apiKey: apiKey,
             prompt: prompt,
             maxTokens: maxTokens,
             timeout: timeout
@@ -332,6 +349,45 @@ final class AISuggester {
     }
 
     static func requestRawTextDetailed(
+        cfg: AIConfig,
+        prompt: String,
+        maxTokens: Int,
+        timeout: TimeInterval
+    ) async -> Result<String, AIRequestFailure> {
+        let keys = cfg.resolvedAPIKeys
+        guard !keys.isEmpty else {
+            return .failure(.disabledOrMissingKey)
+        }
+
+        let indices = rotatorLock.withLock { keyRotator.orderedIndices(count: keys.count) }
+
+        var lastFailure: AIRequestFailure = .disabledOrMissingKey
+        for idx in indices {
+            if Task.isCancelled { return .failure(.cancelled) }
+            let outcome = await sendSingleRequest(
+                cfg: cfg,
+                apiKey: keys[idx],
+                prompt: prompt,
+                maxTokens: maxTokens,
+                timeout: timeout
+            )
+            switch outcome {
+            case .success(let text):
+                rotatorLock.withLock { keyRotator.recordSuccess(index: idx, count: keys.count) }
+                return .success(text)
+            case .failure(let err):
+                lastFailure = err
+                if err.shouldRotateKey {
+                    rotatorLock.withLock { keyRotator.advanceAfterFailure(index: idx, count: keys.count) }
+                    continue
+                }
+                return .failure(err)
+            }
+        }
+        return .failure(lastFailure)
+    }
+
+    private static func sendSingleRequest(
         cfg: AIConfig,
         apiKey: String,
         prompt: String,
@@ -367,12 +423,13 @@ final class AISuggester {
             }
         } else {
             let model = cfg.model.isEmpty ? defaultGeminiModel : cfg.model
-            guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent?key=\(apiKey)") else {
+            guard let url = AIKeyPool.geminiGenerateContentURL(model: model) else {
                 return .failure(.badResponse)
             }
             var req = URLRequest(url: url, timeoutInterval: timeout)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue(apiKey, forHTTPHeaderField: AIKeyPool.geminiHeaderName)
             var generationConfig: [String: Any] = [
                 "temperature": 0.2,
                 "maxOutputTokens": maxTokens,
@@ -413,19 +470,24 @@ final class AISuggester {
         if http.statusCode == 401 || http.statusCode == 403 {
             return .keyRejected
         }
+        var errStatus = ""
+        var errMessage = ""
         if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let err = json["error"] as? [String: Any] {
-            let status = ((err["status"] as? String) ?? "").uppercased()
-            let message = ((err["message"] as? String) ?? "").lowercased()
+            errStatus = ((err["status"] as? String) ?? "").uppercased()
+            errMessage = ((err["message"] as? String) ?? "").lowercased()
             if http.statusCode == 404
-                || status == "NOT_FOUND"
-                || message.contains("no longer available")
-                || message.contains("not found") {
+                || errStatus == "NOT_FOUND"
+                || errMessage.contains("no longer available")
+                || errMessage.contains("not found") {
                 return .modelUnavailable
             }
-            if status == "UNAUTHENTICATED" || status == "PERMISSION_DENIED" {
+            if errStatus == "UNAUTHENTICATED" || errStatus == "PERMISSION_DENIED" {
                 return .keyRejected
             }
+        }
+        if AIKeyPool.isQuotaError(statusCode: http.statusCode, status: errStatus, message: errMessage) {
+            return .quotaExceeded
         }
         if http.statusCode == 404 {
             return .modelUnavailable

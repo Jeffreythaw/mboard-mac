@@ -11,6 +11,8 @@
   6. Refresh the menu agent: `killall TextInputMenuAgent`
   7. If **System Settings → Keyboard → Input Sources** shows greyed-out `MBoard` rows or hides MBoard under **+**, **log out and log back in** to clear macOS's Input Method cache, then add **both** the **Burmese** and **English** MBoard modes via **+** (so `Shift+Space` flips the `M` ↔ `E` menu bar icon).
 - **In-app updater note:** Users who update via the in-app updater must re-enable MBoard in **System Settings > Keyboard > Input Sources**, because the updater does not run `mboard-register`.
+- **Gemini `x-goog-api-key` header & multi-key quota rotation:** Moved Gemini API key authentication from the URL query string (`?key=...`) to the `x-goog-api-key` HTTP header, and added optional `apiKeys` array support in `ai-config.json` (e.g. 3 keys, backward-compatible with single `apiKey`) with automatic rotation on HTTP `429` / `RESOURCE_EXHAUSTED` or rejected keys.
+- **GitHub Actions CI:** Added `.github/workflows/ci.yml` to run `./run_tests.sh` and a Release `xcodebuild` on every push to `main` and pull request.
 
 ## 0.3.0
 
