@@ -57,6 +57,7 @@ jobs:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: MBoard ${{ steps.ver.outputs.tag }}
           generate_release_notes: true
+          prerelease: ${{ contains(steps.ver.outputs.tag, '-') }}
           files: |
             MBoard-${{ steps.ver.outputs.tag }}.pkg
             MBoard-${{ steps.ver.outputs.tag }}.zip

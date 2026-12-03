@@ -48,6 +48,8 @@ zsh ./scripts/build-pkg.sh v0.3.0
 
 **Signing caveat:** release scripts ad-hoc sign with `codesign --sign -`; the `.pkg` is **not** notarized. On another Mac, Gatekeeper will block a normal double-click — right-click → **Open** the first time. Shipping to end users needs an Apple Developer ID, `productsign`, and `notarytool`.
 
+**Prerelease tags:** tags that contain a hyphen (e.g. `v0.3.0-rc.1`) publish as GitHub **prereleases**, so in-app UpdateChecker (`/releases/latest`) keeps pointing at final releases only.
+
 Install does **not** force `ModeNameVisible` off. Use the menu bar item → **Show System Input Source Name** if you want the system Input menu label visible or hidden.
 
 Then enable **MBoard** in **System Settings → Keyboard → Input Sources → Edit…** (or select it from the menu bar) if it is not already active.
