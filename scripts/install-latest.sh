@@ -70,12 +70,21 @@ import Carbon
 import Foundation
 let appURL = URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL
 _ = TISRegisterInputSource(appURL)
+func sourceID(_ src: TISInputSource) -> String? {
+    guard let raw = TISGetInputSourceProperty(src, kTISPropertyInputSourceID) else { return nil }
+    return Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String
+}
+func enabledCount(for id: String) -> Int {
+    let enabled = TISCreateInputSourceList(nil, false)?.takeRetainedValue() as? [TISInputSource] ?? []
+    return enabled.filter { sourceID($0) == id }.count
+}
 var burmeseMode: TISInputSource?
 for id in [
     "com.eimg.inputmethod.MBoard",
     "com.eimg.inputmethod.MBoard.Burmese",
     "com.eimg.inputmethod.MBoard.English",
 ] {
+    if enabledCount(for: id) > 0 { continue }
     let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
     if let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
        let src = list.first {

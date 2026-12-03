@@ -131,25 +131,25 @@ final class StatusBarController: NSObject {
         Self.selectInputSource(id: modeID)
     }
 
-    /// Select a TIS source by id. Enables only when the source is currently disabled.
+    /// Select a TIS source by id. Never enables.
     ///
-    /// Calling `TISEnableInputSource` from inside the IM process when the source is
-    /// *already* enabled opens System Settings → Keyboard and the
+    /// `TISEnableInputSource` — even on a source that already looks enabled — can create
+    /// extra enabled Input Mode instances with the same id (duplicate “English (MBoard)”
+    /// in the system Input menu). `enableInputSourceIfNeeded` used to gate on
+    /// `list.first`’s IsEnabled flag, which is wrong once phantoms exist: a disabled
+    /// phantom can sit ahead of an already-enabled real mode, so ⇧Space re-enables and
+    /// multiplies entries. Install scripts do one-time Enable; the hot path must only
+    /// `TISSelect`.
+    ///
+    /// Calling Enable from inside the IM also opens System Settings → Keyboard and the
     /// “Allow MBoard to enable MBoard?” sheet (⇧Space MM→EN regression after PR #18).
-    /// That dialog also leaves CURRENT on U.S. ABC, so returning to Myanmar needs a
-    /// menubar click. Install scripts still do the one-time Enable; the hot path must not.
     ///
-    /// After select-only (no Enable), TextInputMenuAgent often keeps the previous M/E
-    /// glyph even when TIS CURRENT is already the new mode. Posting
+    /// After select-only, TextInputMenuAgent often keeps the previous M/E glyph even when
+    /// TIS CURRENT is already the new mode. Posting
     /// `AppleSelectedInputSourcesChangedNotification` refreshes the menu icon without
     /// `killall TextInputMenuAgent`. When CURRENT sticks on the parent IM, bounce via
     /// the other MBoard mode then re-select (still no Enable).
     static func selectInputSource(id: String) {
-        // Hold the parent enabled if a mode somehow dropped out — but only when disabled.
-        if id.hasSuffix(".Burmese") || id.hasSuffix(".English") {
-            enableInputSourceIfNeeded(id: "com.eimg.inputmethod.MBoard")
-        }
-        enableInputSourceIfNeeded(id: id)
         guard tisSelect(id: id) else { return }
 
         if currentKeyboardSourceID() != id,
@@ -166,25 +166,26 @@ final class StatusBarController: NSObject {
         }
     }
 
-    /// `TISEnableInputSource` only when `IsEnabled == false`. Never re-enable.
-    private static func enableInputSourceIfNeeded(id: String) {
-        let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
-        guard let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
-              let src = list.first else { return }
-        // TIS returns CFBoolean — `as? Bool` can fail and falsely look disabled.
-        if let raw = TISGetInputSourceProperty(src, kTISPropertyInputSourceIsEnabled) {
-            let cfBool = Unmanaged<CFBoolean>.fromOpaque(raw).takeUnretainedValue()
-            if CFBooleanGetValue(cfBool) { return }
-        }
-        _ = TISEnableInputSource(src)
-    }
-
     @discardableResult
     private static func tisSelect(id: String) -> Bool {
+        // Prefer an already-enabled instance so we do not select a phantom copy.
+        if let enabled = enabledSources(id: id).first {
+            return TISSelectInputSource(enabled) == noErr
+        }
         let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
         guard let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
               let src = list.first else { return false }
         return TISSelectInputSource(src) == noErr
+    }
+
+    /// Sources with this id that appear in the enabled-only TIS list.
+    private static func enabledSources(id: String) -> [TISInputSource] {
+        let enabled = TISCreateInputSourceList(nil, false)?.takeRetainedValue() as? [TISInputSource] ?? []
+        return enabled.filter { src in
+            guard let raw = TISGetInputSourceProperty(src, kTISPropertyInputSourceID) else { return false }
+            let sid = Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String
+            return sid == id
+        }
     }
 
     private static func currentKeyboardSourceID() -> String? {

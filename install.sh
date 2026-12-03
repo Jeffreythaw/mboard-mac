@@ -36,6 +36,8 @@ mkdir -p "$DEST_DIR"
 killall MBoard 2>/dev/null || true
 rm -rf "$DEST_APP"
 cp -R "$APP_BUNDLE" "$DEST_APP"
+# Remove the build staging bundle so LaunchServices only tracks ~/Library/Input Methods/MBoard.app.
+rm -rf "$APP_BUNDLE"
 codesign --force --deep --sign - "$DEST_APP"
 
 swift -framework Carbon - "$DEST_APP" << 'SWIFT'
@@ -47,7 +49,26 @@ let appURL = URL(fileURLWithPath: appPath) as CFURL
 let regStatus = TISRegisterInputSource(appURL)
 print("TISRegisterInputSource status: \(regStatus)")
 
+func sourceID(_ src: TISInputSource) -> String? {
+    guard let raw = TISGetInputSourceProperty(src, kTISPropertyInputSourceID) else { return nil }
+    return Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String
+}
+
+/// Enabled-only list count for this id. Re-Enable while any copy is already enabled
+/// creates phantom duplicate “English (MBoard)” rows in the Input menu.
+func enabledCount(for id: String) -> Int {
+    let enabled = TISCreateInputSourceList(nil, false)?.takeRetainedValue() as? [TISInputSource] ?? []
+    return enabled.filter { sourceID($0) == id }.count
+}
+
+func firstSource(id: String) -> TISInputSource? {
+    let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
+    let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource] ?? []
+    return list.first
+}
+
 // Parent IM + per-mode sources (icons M / E live on the modes).
+// Enable at most once per id, gated on the enabled-only list (not list.first IsEnabled).
 let ids = [
     "com.eimg.inputmethod.MBoard",
     "com.eimg.inputmethod.MBoard.Burmese",
@@ -55,14 +76,31 @@ let ids = [
 ]
 var burmeseMode: TISInputSource?
 for id in ids {
-    let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
-    if let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
-       let source = list.first {
-        let st = TISEnableInputSource(source)
-        print("TISEnableInputSource(\(id)) status: \(st)")
-        if id.hasSuffix(".Burmese") { burmeseMode = source }
-    } else {
+    let already = enabledCount(for: id)
+    if already > 0 {
+        print("TISEnableInputSource(\(id)) already enabled (count=\(already)) — skipped")
+        if id.hasSuffix(".Burmese"), let src = firstSource(id: id) { burmeseMode = src }
+        continue
+    }
+    guard let source = firstSource(id: id) else {
         print("TISEnableInputSource(\(id)) — source not found yet")
+        continue
+    }
+    let st = TISEnableInputSource(source)
+    print("TISEnableInputSource(\(id)) status: \(st) (enabledNow=\(enabledCount(for: id)))")
+    if id.hasSuffix(".Burmese") { burmeseMode = source }
+}
+
+// Collapse accidental multi-enables: keep first enabled instance, disable extras.
+for id in ids where id.hasSuffix(".Burmese") || id.hasSuffix(".English") {
+    let enabled = TISCreateInputSourceList(nil, false)?.takeRetainedValue() as? [TISInputSource] ?? []
+    let matches = enabled.filter { sourceID($0) == id }
+    if matches.count > 1 {
+        for extra in matches.dropFirst() {
+            let st = TISDisableInputSource(extra)
+            print("TISDisableInputSource(extra \(id)) status: \(st)")
+        }
+        print("deduped \(id) → enabledCount=\(enabledCount(for: id))")
     }
 }
 
