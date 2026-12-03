@@ -59,7 +59,8 @@ rm -rf "$DEST_APP"
 cp -R "$SRC_APP" "$DEST_APP"
 
 if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ]; then
-    chown -R "$CONSOLE_USER:staff" "$DEST_APP" || true
+    # Brace CONSOLE_USER: bare $VAR:staff is a zsh modifier parse error ("bad substitution").
+    chown -R "${CONSOLE_USER}:staff" "$DEST_APP" || true
 fi
 
 xattr -dr com.apple.quarantine "$DEST_APP" 2>/dev/null || true
