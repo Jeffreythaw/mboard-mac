@@ -24,61 +24,66 @@ import Foundation
         check("en duc -> ductwork", duct.contains("ductwork"), "\(duct)")
         let noReplace = s.englishSuggestions(wordPrefix: "teh", previousWord: nil, learned: [], canReplace: false)
         check("en canReplace=false omits replace", !noReplace.contains(where: { if case .replace = $0.action { return true }; return false }), "\(noReplace)")
-        let enNext = s.nextWordSuggestions(after: "please", language: .english).map(\.title)
-        check("en next after please", enNext.contains("let me know"), "\(enNext)")
         check("en max 5", s.englishSuggestions(wordPrefix: "co", previousWord: nil, learned: []).count <= 5, "")
 
-        // --- B3 / U4-EN: expanded EN phrase continuations + trigrams ---
-        let kindlyNext = s.nextWordSuggestions(after: "kindly", language: .english).map(\.title)
-        check("b3 next after kindly",
-              kindlyNext.contains("advise") || kindlyNext.contains("confirm"), "\(kindlyNext)")
-        let siteNext = s.nextWordSuggestions(after: "site", language: .english).map(\.title)
-        check("b3 next after site", siteNext.contains("walk"), "\(siteNext)")
-        let quotationNext = s.nextWordSuggestions(after: "quotation", language: .english).map(\.title)
-        check("b3 next after quotation",
-              quotationNext.contains("attached") || quotationNext.contains("for your review"),
-              "\(quotationNext)")
-        let awaitingNext = s.nextWordSuggestions(after: "awaiting", language: .english).map(\.title)
-        check("b3 next after awaiting",
-              awaitingNext.contains("your reply") || awaitingNext.contains("your confirmation"),
-              "\(awaitingNext)")
-        let lookingForward = s.nextWordSuggestions(
-            after: "forward",
-            beforePrevious: "looking",
-            language: .english
-        ).map(\.title)
-        check("b3 trigram looking→forward→to", lookingForward.contains("to"), "\(lookingForward)")
-        let thankYou = s.nextWordSuggestions(
-            after: "you",
-            beforePrevious: "thank",
-            language: .english
-        ).map(\.title)
-        check("b3 trigram thank→you→very much",
-              thankYou.contains("very much") || thankYou.contains("for"), "\(thankYou)")
-        let letMe = s.nextWordSuggestions(
-            after: "me",
-            beforePrevious: "let",
-            language: .english
-        ).map(\.title)
-        check("b3 trigram let→me→know", letMe.contains("know"), "\(letMe)")
-        let asPer = s.nextWordSuggestions(
-            after: "per",
-            beforePrevious: "as",
-            language: .english
-        ).map(\.title)
-        check("b3 trigram as→per→request",
-              asPer.contains("request") || asPer.contains("discussion"), "\(asPer)")
-        let forwardAlone = s.nextWordSuggestions(after: "forward", language: .english).map(\.title)
-        check("b3 forward alone still has builtin",
-              forwardAlone.contains("to") || forwardAlone.contains("to your reply"),
-              "\(forwardAlone)")
-        check("b3 en next-word max 5",
-              s.nextWordSuggestions(after: "please", language: .english).count <= 5, "")
-        // Curly apostrophe normalizes via Completions.key for EN map lookup.
-        let imCurly = s.nextWordSuggestions(after: "I’m", language: .english).map(\.title)
-        check("b3 i'm curly apostrophe maps",
-              imCurly.contains("on it") || imCurly.contains("available") || imCurly.contains("good"),
-              "\(imCurly)")
+        // Builtin EN next-word / trigram checks must not see dogfood learned-bigrams.json
+        // (a full "you" bucket fills limit=5 before thank→you trigrams can appear).
+        s.withBigramsForTesting([:]) {
+            let enNext = s.nextWordSuggestions(after: "please", language: .english).map(\.title)
+            check("en next after please", enNext.contains("let me know"), "\(enNext)")
+
+            // --- B3 / U4-EN: expanded EN phrase continuations + trigrams ---
+            let kindlyNext = s.nextWordSuggestions(after: "kindly", language: .english).map(\.title)
+            check("b3 next after kindly",
+                  kindlyNext.contains("advise") || kindlyNext.contains("confirm"), "\(kindlyNext)")
+            let siteNext = s.nextWordSuggestions(after: "site", language: .english).map(\.title)
+            check("b3 next after site", siteNext.contains("walk"), "\(siteNext)")
+            let quotationNext = s.nextWordSuggestions(after: "quotation", language: .english).map(\.title)
+            check("b3 next after quotation",
+                  quotationNext.contains("attached") || quotationNext.contains("for your review"),
+                  "\(quotationNext)")
+            let awaitingNext = s.nextWordSuggestions(after: "awaiting", language: .english).map(\.title)
+            check("b3 next after awaiting",
+                  awaitingNext.contains("your reply") || awaitingNext.contains("your confirmation"),
+                  "\(awaitingNext)")
+            let lookingForward = s.nextWordSuggestions(
+                after: "forward",
+                beforePrevious: "looking",
+                language: .english
+            ).map(\.title)
+            check("b3 trigram looking→forward→to", lookingForward.contains("to"), "\(lookingForward)")
+            let thankYou = s.nextWordSuggestions(
+                after: "you",
+                beforePrevious: "thank",
+                language: .english
+            ).map(\.title)
+            check("b3 trigram thank→you→very much",
+                  thankYou.contains("very much") || thankYou.contains("for"), "\(thankYou)")
+            let letMe = s.nextWordSuggestions(
+                after: "me",
+                beforePrevious: "let",
+                language: .english
+            ).map(\.title)
+            check("b3 trigram let→me→know", letMe.contains("know"), "\(letMe)")
+            let asPer = s.nextWordSuggestions(
+                after: "per",
+                beforePrevious: "as",
+                language: .english
+            ).map(\.title)
+            check("b3 trigram as→per→request",
+                  asPer.contains("request") || asPer.contains("discussion"), "\(asPer)")
+            let forwardAlone = s.nextWordSuggestions(after: "forward", language: .english).map(\.title)
+            check("b3 forward alone still has builtin",
+                  forwardAlone.contains("to") || forwardAlone.contains("to your reply"),
+                  "\(forwardAlone)")
+            check("b3 en next-word max 5",
+                  s.nextWordSuggestions(after: "please", language: .english).count <= 5, "")
+            // Curly apostrophe normalizes via Completions.key for EN map lookup.
+            let imCurly = s.nextWordSuggestions(after: "I’m", language: .english).map(\.title)
+            check("b3 i'm curly apostrophe maps",
+                  imCurly.contains("on it") || imCurly.contains("available") || imCurly.contains("good"),
+                  "\(imCurly)")
+        }
         // Codex P2: never open EN next-word right after accepting a completion
         // (prefix or next-word pick) — wait for Space so picks don't concatenate.
         check("b3 no EN next-word after prefix accept",
