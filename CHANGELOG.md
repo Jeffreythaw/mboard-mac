@@ -26,6 +26,10 @@
 
 - **Ad-hoc signed only** — release builds use `codesign --sign -` (and the `.pkg` is not notarized). Other Macs must Gatekeeper right-click → **Open** the first time. Real distribution needs an Apple Developer ID + `productsign` + `notarytool`.
 
+### Internal
+
+- **Hyphen tags → GitHub prereleases** — `release.yml` sets `prerelease: true` when the tag contains `-` (e.g. `v0.3.0-rc.1`), so UpdateChecker’s `/releases/latest` stays on final releases.
+
 ## 0.2.2
 
 - **AI Rewrite MVP** — hotkey (default ⌃⌥R), three tones (Friendly / Professional / Brief), masking, host allowlist, Tier A + Tier B paths
