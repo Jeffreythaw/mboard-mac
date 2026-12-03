@@ -1,7 +1,8 @@
 import Foundation
 
 /// Privacy pipeline for AI Rewrite drafts (design §5).
-/// Mask digits/times to reversible `{N#}` / `{T#}`; block `@` / URLs / paths.
+/// Mask digits/times to reversible `{N#}` / `{T#}`, optional custom whole-terms to `{C#}`;
+/// block `@` / URLs / paths.
 enum RewriteMasking {
     static let maxSourceScalars = 500
 
@@ -23,6 +24,8 @@ enum RewriteMasking {
         enum Kind: Equatable {
             case digits(normalizedArabic: String)
             case time(hour: Int, minute: Int, style: TimeDisplayStyle)
+            /// Surface form from the source draft (casing preserved on restore).
+            case custom(original: String)
         }
         let kind: Kind
     }
@@ -86,12 +89,14 @@ enum RewriteMasking {
 
     // MARK: - Mask
 
-    static func mask(_ text: String) -> MaskResult {
+    static func mask(_ text: String, customTerms: [String] = []) -> MaskResult {
         var map: [String: PlaceholderValue] = [:]
         var nIndex = 0
         var tIndex = 0
+        var cIndex = 0
         var output = ""
         let chars = Array(text)
+        let preparedTerms = prepareCustomTerms(customTerms)
         var i = 0
 
         while i < chars.count {
@@ -112,6 +117,14 @@ enum RewriteMasking {
                 i += len
                 continue
             }
+            if let (len, original) = matchCustomTerm(chars, at: i, terms: preparedTerms) {
+                cIndex += 1
+                let key = "C\(cIndex)"
+                map[key] = PlaceholderValue(kind: .custom(original: original))
+                output += "{\(key)}"
+                i += len
+                continue
+            }
             output.append(chars[i])
             i += 1
         }
@@ -120,10 +133,10 @@ enum RewriteMasking {
 
     // MARK: - Unmask + bidirectional
 
-    /// Count `{N#}` / `{T#}` occurrences in text.
+    /// Count `{N#}` / `{T#}` / `{C#}` occurrences in text.
     static func placeholderCounts(in text: String) -> [String: Int] {
         var counts: [String: Int] = [:]
-        let pattern = #"\{([NT]\d+)\}"#
+        let pattern = #"\{([NTC]\d+)\}"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [:] }
         let ns = text as NSString
         let range = NSRange(location: 0, length: ns.length)
@@ -167,7 +180,7 @@ enum RewriteMasking {
             result = result.replacingOccurrences(of: "{\(key)}", with: rendered)
         }
         // No raw placeholders may remain.
-        if result.range(of: #"\{[NT]\d+\}"#, options: .regularExpression) != nil {
+        if result.range(of: #"\{[NTC]\d+\}"#, options: .regularExpression) != nil {
             return nil
         }
         return result
@@ -196,7 +209,52 @@ enum RewriteMasking {
                 let m = String(format: "%02d", minute)
                 return "\(displayHour):\(m)\(suffix)"
             }
+        case .custom(let original):
+            return original
         }
+    }
+
+    // MARK: - Custom terms
+
+    /// Non-empty terms sorted longest-first (stable for equal length).
+    private static func prepareCustomTerms(_ terms: [String]) -> [String] {
+        terms
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .sorted { a, b in
+                if a.count != b.count { return a.count > b.count }
+                return a < b
+            }
+    }
+
+    /// Case-insensitive whole-term match with Unicode letter/digit boundaries (no `\b`).
+    private static func matchCustomTerm(
+        _ chars: [Character],
+        at i: Int,
+        terms: [String]
+    ) -> (Int, String)? {
+        guard i < chars.count, !terms.isEmpty else { return nil }
+        // Whole-term: previous char must not be a letter/digit (Unicode-aware; no `\b`).
+        if i > 0, isTermChar(chars[i - 1]) { return nil }
+
+        for term in terms {
+            let termChars = Array(term)
+            let len = termChars.count
+            guard len > 0, i + len <= chars.count else { continue }
+            let end = i + len
+            if end < chars.count, isTermChar(chars[end]) { continue }
+
+            let slice = String(chars[i..<end])
+            if slice.compare(term, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame {
+                return (len, slice)
+            }
+        }
+        return nil
+    }
+
+    /// Characters that continue a term for Unicode-aware boundaries (letters + Arabic/Myanmar digits).
+    private static func isTermChar(_ c: Character) -> Bool {
+        c.isLetter || c.isNumber || isDigit(c)
     }
 
     // MARK: - Tokenizers

@@ -48,6 +48,7 @@ import Foundation
             check("max scalars 500", cfg.maxSourceScalars == 500)
             check("shipped allowlist empty (= all apps)", cfg.allowedBundleIDs.isEmpty)
             check("shipped deny list non-empty", !cfg.deniedBundleIDs.isEmpty)
+            check("shipped customMaskTerms empty", cfg.customMaskTerms.isEmpty)
 
             var restricted = cfg
             restricted.allowedBundleIDs = ["net.whatsapp.WhatsApp", "com.1password.1password"]
@@ -65,6 +66,8 @@ import Foundation
                   round.allowedBundleIDs.isEmpty)
             check("config round-trip keeps deny list",
                   round.deniedBundleIDs == cfg.deniedBundleIDs)
+            check("config round-trip keeps empty customMaskTerms",
+                  round.customMaskTerms.isEmpty)
         }
 
         // --- Legacy allowlist migration (exact 9 only) ---
@@ -156,6 +159,7 @@ import Foundation
             check("old JSON still denies Keychain",
                   !cfg.isAllowed(bundleID: "com.apple.keychainaccess"))
             check("old JSON allow-all Mail", cfg.isAllowed(bundleID: "com.apple.mail"))
+            check("old JSON fills empty customMaskTerms", cfg.customMaskTerms.isEmpty)
         }
 
         // --- Shipped JSON resource (repo path; cwd = repo root via run_tests.sh) ---
@@ -176,6 +180,7 @@ import Foundation
                 check("shipped json empty allowlist (= all apps)", cfg.allowedBundleIDs.isEmpty)
                 check("shipped json denies Keychain", !cfg.isAllowed(bundleID: "com.apple.keychainaccess"))
                 check("shipped json has deniedBundleIDs", !cfg.deniedBundleIDs.isEmpty)
+                check("shipped json customMaskTerms empty", cfg.customMaskTerms.isEmpty)
             } else {
                 check("shipped rewrite-config.json readable", false, candidates.map(\.path).joined(separator: " | "))
             }
@@ -313,11 +318,91 @@ import Foundation
                   RewriteMasking.passesBidirectionalCheck(variant: "hello {N1} around {T1}", sourceMasked: source))
         }
 
+        // --- Custom mask terms (multi / overlap / URL wins / dropped C / mixed MM·EN) ---
+        do {
+            let multi = RewriteMasking.mask(
+                "Alice met Bob at lunch",
+                customTerms: ["Alice", "Bob"]
+            )
+            check("custom multi has C1", multi.masked.contains("{C1}"), multi.masked)
+            check("custom multi has C2", multi.masked.contains("{C2}"), multi.masked)
+            check("custom multi hides Alice", !multi.masked.contains("Alice"), multi.masked)
+            check("custom multi hides Bob", !multi.masked.contains("Bob"), multi.masked)
+            let multiUnmasked = RewriteMasking.unmask(
+                multi.masked, map: multi.map, targetEnglish: true
+            )
+            check("custom multi restores originals",
+                  multiUnmasked == "Alice met Bob at lunch", multiUnmasked ?? "nil")
+
+            let overlap = RewriteMasking.mask(
+                "say foobar now",
+                customTerms: ["foo", "foobar"]
+            )
+            check("custom overlap longest first",
+                  overlap.masked == "say {C1} now", overlap.masked)
+            if case .custom(let original)? = overlap.map["C1"]?.kind {
+                check("custom overlap stores foobar", original == "foobar")
+            } else {
+                check("custom overlap stores foobar", false, "\(overlap.map)")
+            }
+            // Prefix alone must not fire inside a longer word without a boundary.
+            let partial = RewriteMasking.mask("caterpillar", customTerms: ["cat"])
+            check("custom whole-term no partial",
+                  partial.masked == "caterpillar", partial.masked)
+
+            check(
+                "custom URL wins over masking",
+                RewriteMasking.blockReason(for: "see https://example.com/alice") == .handleOrURL
+            )
+            // Even with terms configured, the gate still refuses before mask.
+            let urlMasked = RewriteMasking.mask(
+                "see https://example.com/alice",
+                customTerms: ["alice"]
+            )
+            check("custom does not clear URL from text",
+                  urlMasked.masked.contains("https"), urlMasked.masked)
+
+            let cSource = "hi {C1} and {C2}"
+            check("reject dropped custom placeholder",
+                  !RewriteMasking.passesBidirectionalCheck(variant: "hi {C1}", sourceMasked: cSource))
+            check("accept matching custom placeholders",
+                  RewriteMasking.passesBidirectionalCheck(
+                    variant: "hello {C1} with {C2}", sourceMasked: cSource
+                  ))
+            check("reject invented custom placeholder",
+                  !RewriteMasking.passesBidirectionalCheck(
+                    variant: "hi {C1} and {C2} {C3}", sourceMasked: cSource
+                  ))
+
+            let mixed = RewriteMasking.mask(
+                "မောင်မောင် will meet Alice at 9pm",
+                customTerms: ["မောင်မောင်", "alice"]
+            )
+            check("custom mixed MM term", mixed.masked.contains("{C1}"), mixed.masked)
+            check("custom mixed EN term case-insensitive",
+                  mixed.masked.contains("{C2}"), mixed.masked)
+            check("custom mixed hides MM name",
+                  !mixed.masked.contains("မောင်မောင်"), mixed.masked)
+            check("custom mixed hides Alice",
+                  !mixed.masked.lowercased().contains("alice"), mixed.masked)
+            check("custom mixed keeps time T",
+                  mixed.masked.contains("{T1}"), mixed.masked)
+            let mixedRestored = RewriteMasking.unmask(
+                mixed.masked, map: mixed.map, targetEnglish: true
+            )
+            check("custom mixed restores casing",
+                  mixedRestored?.contains("Alice") == true
+                    && mixedRestored?.contains("မောင်မောင်") == true,
+                  mixedRestored ?? "nil")
+        }
+
         // --- Unmask leftover reject ---
         do {
             let map = ["N1": RewriteMasking.PlaceholderValue(kind: .digits(normalizedArabic: "2"))]
             check("unmask leftover fails",
                   RewriteMasking.unmask("see {N1} and {T9}", map: map, targetEnglish: true) == nil)
+            check("unmask leftover custom fails",
+                  RewriteMasking.unmask("see {N1} and {C9}", map: map, targetEnglish: true) == nil)
         }
 
         // --- JSON parse strict ---

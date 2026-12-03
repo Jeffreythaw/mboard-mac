@@ -199,8 +199,8 @@ final class AISuggester {
         Source may be Myanmar script, English, or Romanized Burmese; detect and set source_lang.
         Return ONLY JSON:
         {"friendly":"...","professional":"...","brief":"...","source_lang":"my"|"en"|"mixed"}
-        Preserve placeholders like {N1}/{T1} exactly; include every source placeholder at least as often as in the draft; do not invent new placeholders.
-        Masked {N#} values may be counts (people/items) — keep grammatical number after the placeholder.
+        Preserve placeholders like {N1}/{T1}/{C1} exactly; include every source placeholder at least as often as in the draft; do not invent new placeholders.
+        Masked {N#} values may be counts (people/items) — keep grammatical number after the placeholder; {C#} are custom masked terms — keep them intact.
         Keep meaning; no quotes/markdown; each value one message ready to send; variants must differ in tone/length.
         Respect Burmese register: Friendly ≈ casual spoken; Professional ≈ polite written chat; Brief ≈ minimal particles.
         Draft: \"\"\"\(maskedDraft)\"\"\"

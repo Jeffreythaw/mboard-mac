@@ -29,5 +29,8 @@
     "com.apple.MobileSMS",
     "com.apple.Notes"
   ],
-  "burmeseRegister" : null
+  "burmeseRegister" : null,
+  "customMaskTerms" : [
+
+  ]
 }

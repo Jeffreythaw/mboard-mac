@@ -22,6 +22,10 @@ struct RewriteConfig: Codable, Equatable {
     var tierABundleIDs: [String]
     /// Optional Burmese register hint (MVP-1 polish; stored here for forward compat).
     var burmeseRegister: String?
+    /// Extra whole-term strings masked to reversible `{C#}` before the model sees the draft
+    /// (names, workplaces, …). Case-insensitive; Unicode letter/digit boundaries (no `\b`).
+    /// Missing JSON key → `[]`.
+    var customMaskTerms: [String]
 
     /// Verified macOS password-manager / Keychain / Passwords bundle IDs (local Info.plist
     /// or vendor/brew quit identifiers — not guessed).
@@ -69,7 +73,8 @@ struct RewriteConfig: Codable, Equatable {
             "com.apple.MobileSMS",
             "com.apple.Notes",
         ],
-        burmeseRegister: nil
+        burmeseRegister: nil,
+        customMaskTerms: []
     )
 
     enum CodingKeys: String, CodingKey {
@@ -83,6 +88,7 @@ struct RewriteConfig: Codable, Equatable {
         case browserBundleIDs
         case tierABundleIDs
         case burmeseRegister
+        case customMaskTerms
     }
 
     init(
@@ -95,7 +101,8 @@ struct RewriteConfig: Codable, Equatable {
         deniedBundleIDs: [String],
         browserBundleIDs: [String],
         tierABundleIDs: [String],
-        burmeseRegister: String?
+        burmeseRegister: String?,
+        customMaskTerms: [String]
     ) {
         self.rewriteHotkey = rewriteHotkey
         self.undoRewriteHotkey = undoRewriteHotkey
@@ -107,6 +114,7 @@ struct RewriteConfig: Codable, Equatable {
         self.browserBundleIDs = browserBundleIDs
         self.tierABundleIDs = tierABundleIDs
         self.burmeseRegister = burmeseRegister
+        self.customMaskTerms = customMaskTerms
     }
 
     init(from decoder: Decoder) throws {
@@ -123,6 +131,8 @@ struct RewriteConfig: Codable, Equatable {
         browserBundleIDs = try c.decode([String].self, forKey: .browserBundleIDs)
         tierABundleIDs = try c.decode([String].self, forKey: .tierABundleIDs)
         burmeseRegister = try c.decodeIfPresent(String.self, forKey: .burmeseRegister)
+        // Missing key → empty list (backward compatible with pre-customMaskTerms JSON).
+        customMaskTerms = try c.decodeIfPresent([String].self, forKey: .customMaskTerms) ?? []
     }
 
     /// Denied always wins. Empty allowlist ⇒ every non-denied app. Non-empty ⇒ only listed
@@ -275,7 +285,7 @@ enum RewriteConfigLoader {
         if cfg.requestTimeoutSeconds <= 0 { cfg.requestTimeoutSeconds = RewriteConfig.shippedDefault.requestTimeoutSeconds }
         if cfg.maxTokens <= 0 { cfg.maxTokens = RewriteConfig.shippedDefault.maxTokens }
         // Empty allowlist means allow-all — do not refill from a legacy WhatsApp-only list.
-        // Missing deniedBundleIDs already filled by Decode (decodeIfPresent → defaults).
+        // Missing deniedBundleIDs / customMaskTerms already filled by Decode (decodeIfPresent → defaults).
         return cfg
     }
 

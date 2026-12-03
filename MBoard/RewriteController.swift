@@ -288,7 +288,7 @@ final class RewriteController {
             return
         }
 
-        let mask = RewriteMasking.mask(snapshot.text)
+        let mask = RewriteMasking.mask(snapshot.text, customTerms: cfg.customMaskTerms)
         phase = .pending(snapshot: snapshot, mask: mask)
         StatusBarController.shared.setRewriteActivity(.sending)
         pendingSavedClipboard = savedClipboard
