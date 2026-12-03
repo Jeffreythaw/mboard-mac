@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0
+
 - **Menu-bar icon polish (Prompt 7)** — idle power: after ~10s without typing the animation timer stops and the icon freezes on frame 0; `pulseTyping` restarts (honors Reduce Motion + Animated Keyboard Icon toggle). Typing-speed: phase advances one step per rate-limited pulse (~14 Hz) instead of a fixed 0.14s tick; pressed-key glow alpha scales with recent typing rate (clamped). MM vs EN space-bar shape cue (three tiny dots vs one centered dot — not colour-only). `KeyboardIconRenderer` preconditions phase tables. Re-exported `MBoardMY` / `MBoardEN` / `MBoardMenu` as 16×16 + 32×32 black+alpha template TIFFs (look unchanged).
 - **Rewrite `customMaskTerms`** — optional `[String]` in `rewrite-config.json` (default `[]`; missing key → empty). Case-insensitive whole-term masking to reversible `{C1}` / `{C2}`… with Unicode letter/digit boundaries (no `\b`), longest-first; restores source casing in variants. Same bidirectional / leftover validation as `{N#}` / `{T#}`. Myanmar terms supported; URL / `@` / path gates still win before mask.
 - **Rewrite menu-bar ✦ activity badge** — `RewriteActivity` (`idle` / `sending` / `success` / `failure`) drives a ✦ overlay on the keyboard status icon via `StatusBarController.setRewriteActivity` + `KeyboardIconRenderer` / `AccentPalette`. RewriteController hooks pending → sending, variants → success flash, errors → failure flash (1.2s clear, no leaked timers). Inactive = no badge; Reduce Motion / animation off keep a **static** ✦ while sending; Differentiate Without Colour still draws ✦ (black on template). Icon-only length unchanged. Foundation-only badge helpers covered in rewrite tests. Optional: AI Smart Suggestions show the same ✦ only when the post-debounce fetch exceeds 300ms (never overrides an active Rewrite).
@@ -18,6 +20,10 @@
 - **Restore Myanmar mode switch** — PR #17’s `activateServer` → `TISSelectInputSource(activeLanguage)` fought the system-selected mode: once StatusBar held EN, choosing Burmese snapped CURRENT back to English (parent IM is non-selectable). Activate now syncs language *from* TIS; intentional ⇧Space / menu still TISSelects the mode for M↔E icons.
 - **Colourful animated keyboard icon** — menu bar keyboard now animates in colour: MM uses the Myanmar-flag stripes (yellow / green / red), EN uses blue / cyan / violet. Pressed keys glow, the previous key leaves a fading trail spark, 8-phase cycle. Light/dark menu bar aware. Inactive state, **Colorful Keyboard Icon** menu toggle off, and *Differentiate Without Colour* fall back to the classic monochrome template; *Reduce Motion* stops the animation.
 - **System Input menu M ↔ E fix** — ⇧Space / Activate now `TISSelectInputSource` the `.Burmese` / `.English` *mode* (not the parent IM). `selectMode` alone left CURRENT on the parent, so TextInputMenuAgent stayed stuck on the M fallback icon.
+
+### Known issues / distribution
+
+- **Ad-hoc signed only** — release builds use `codesign --sign -` (and the `.pkg` is not notarized). Other Macs must Gatekeeper right-click → **Open** the first time. Real distribution needs an Apple Developer ID + `productsign` + `notarytool`.
 
 ## 0.2.2
 
