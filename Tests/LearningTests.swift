@@ -11,7 +11,8 @@ import Foundation
 
         let now = Date(timeIntervalSince1970: 1_700_000_000)
 
-        // --- Threshold gate (MM typed needs 2; EN non-everyday needs 3) ---
+        // --- Threshold gate (MM typed needs 2; EN non-preferred needs 3) ---
+        // Use a non-preferred rare word here — B2 made work-vocab like "ductwork" threshold 2.
         do {
             var store = LearnedWords()
             store.record("ဇေယျာ", language: .burmese, typed: true, at: now)
@@ -21,14 +22,15 @@ import Foundation
             check("mm typed×2 visible",
                   store.ranking(for: .burmese, at: now.addingTimeInterval(1)).words.contains("ဇေယျာ"))
 
+            let rare = "xyzzyplugh"
             var en = LearnedWords()
-            en.record("ductwork", language: .english, typed: true, at: now)
-            en.record("ductwork", language: .english, typed: true, at: now.addingTimeInterval(1))
-            check("en typed×2 still hidden for non-everyday",
+            en.record(rare, language: .english, typed: true, at: now)
+            en.record(rare, language: .english, typed: true, at: now.addingTimeInterval(1))
+            check("en typed×2 still hidden for non-preferred",
                   en.ranking(for: .english, at: now.addingTimeInterval(1)).words.isEmpty)
-            en.record("ductwork", language: .english, typed: true, at: now.addingTimeInterval(2))
+            en.record(rare, language: .english, typed: true, at: now.addingTimeInterval(2))
             check("en typed×3 visible",
-                  en.ranking(for: .english, at: now.addingTimeInterval(2)).words.contains("ductwork"))
+                  en.ranking(for: .english, at: now.addingTimeInterval(2)).words.contains(rare))
 
             var picked = LearnedWords()
             picked.record("ဇေယျာ", language: .burmese, typed: false, at: now)
@@ -102,7 +104,10 @@ import Foundation
 
         check("mm required uses == 2", LearnedWords.requiredTypedUses(for: "ဇေယျာ", language: .burmese) == 2)
         check("en everyday required uses == 2", LearnedWords.requiredTypedUses(for: "please", language: .english) == 2)
-        check("en other required uses == 3", LearnedWords.requiredTypedUses(for: "ductwork", language: .english) == 3)
+        check("en work preferred required uses == 2",
+              LearnedWords.requiredTypedUses(for: "ductwork", language: .english) == 2)
+        check("en other required uses == 3",
+              LearnedWords.requiredTypedUses(for: "xyzzyplugh", language: .english) == 3)
 
         // --- U4: bigram cap / soft-decay / coalesce schedule (no disk) ---
         do {
