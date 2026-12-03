@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-TAG="${1:-v0.3.0}"
+TAG="${1:-v0.4.0}"
 VERSION="${TAG#v}"
 APP_SRC="${2:-build/Build/Products/Release/MBoard.app}"
 OUT_PKG="build/MBoard-${TAG}.pkg"
