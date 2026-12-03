@@ -203,6 +203,59 @@ import Foundation
             check("block too long", RewriteMasking.blockReason(for: longLatin) == .tooLong)
             _ = long
             check("allow plain", RewriteMasking.blockReason(for: "sorry late meeting") == nil)
+            check("allow see you at 9", RewriteMasking.blockReason(for: "see you at 9") == nil)
+        }
+
+        // --- Secret refusal (Luhn / API prefixes / password+token) ---
+        do {
+            // Luhn positive (ASCII + Myanmar digits of the same PAN)
+            check("refuse Luhn 16", RewriteSecretGuard.containsLuhnCard("pay with 4111111111111111 now"))
+            check("refuse Luhn spaced", RewriteSecretGuard.containsLuhnCard("card 4111 1111 1111 1111"))
+            check(
+                "refuse Luhn Myanmar digits",
+                RewriteSecretGuard.containsLuhnCard("ကတ် ၄၁၁၁၁၁၁၁၁၁၁၁၁၁၁၁")
+            )
+            check("blockReason Luhn → secret",
+                  RewriteMasking.blockReason(for: "4111111111111111") == .secret)
+            // Luhn negative
+            check("allow non-Luhn 16", !RewriteSecretGuard.containsLuhnCard("pay with 4111111111111112 now"))
+            check("allow short digits", !RewriteSecretGuard.containsLuhnCard("order #123456789012"))
+            check("allow see you at 9 (no Luhn)", !RewriteSecretGuard.containsLuhnCard("see you at 9"))
+
+            // API prefixes positive
+            check("refuse sk-", RewriteSecretGuard.containsAPIKeyPrefix("key sk-proj-EXAMPLEONLY"))
+            check("refuse AIza", RewriteSecretGuard.containsAPIKeyPrefix("token AIzaSyEXAMPLEONLY00"))
+            check("refuse ghp_", RewriteSecretGuard.containsAPIKeyPrefix("auth ghp_EXAMPLEONLY00token"))
+            check("refuse xoxb-", RewriteSecretGuard.containsAPIKeyPrefix("bot xoxb-123-EXAMPLE"))
+            check("refuse xoxp-", RewriteSecretGuard.containsAPIKeyPrefix("user xoxp-123-EXAMPLE"))
+            check("refuse AKIA", RewriteSecretGuard.containsAPIKeyPrefix("aws AKIAIOSFODNN7EXAMPLE"))
+            check("blockReason sk- → secret",
+                  RewriteMasking.blockReason(for: "sk-test-not-a-real-key") == .secret)
+            // API prefixes negative
+            check("allow sketch (no sk-)", !RewriteSecretGuard.containsAPIKeyPrefix("please sketch the plan"))
+            check("allow aiza lowercase", !RewriteSecretGuard.containsAPIKeyPrefix("aiza not a key"))
+            check("allow xbox", !RewriteSecretGuard.containsAPIKeyPrefix("xbox-live party"))
+
+            // Password / passcode / OTP / PIN near token
+            check("refuse password+token",
+                  RewriteSecretGuard.containsPasswordNearToken("password: hunter2 please"))
+            check("refuse passcode digits",
+                  RewriteSecretGuard.containsPasswordNearToken("passcode 482913"))
+            check("refuse otp digits",
+                  RewriteSecretGuard.containsPasswordNearToken("otp 839201"))
+            check("refuse pin digits",
+                  RewriteSecretGuard.containsPasswordNearToken("my pin is 4455"))
+            check("blockReason pin → secret",
+                  RewriteMasking.blockReason(for: "pin 9988") == .secret)
+            // Negatives: keyword alone, or ordinary prose with a lone digit
+            check("allow password alone",
+                  !RewriteSecretGuard.containsPasswordNearToken("I forgot my password yesterday"))
+            check("allow otp alone",
+                  !RewriteSecretGuard.containsPasswordNearToken("waiting for the otp email"))
+            check("allow spin (not pin)",
+                  !RewriteSecretGuard.containsPasswordNearToken("please spin 12 times"))
+            check("allow see you at 9 (no keyword)",
+                  RewriteMasking.blockReason(for: "see you at 9") == nil)
         }
 
         // --- Mask digits Arabic + Myanmar; times; day words kept ---

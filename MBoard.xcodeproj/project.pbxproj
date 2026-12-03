@@ -31,6 +31,7 @@
 		BB0000290000000000000029 /* RewriteResponse.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000290000000000000029 /* RewriteResponse.swift */; };
 		BB0000300000000000000030 /* rewrite-config.json in Resources */ = {isa = PBXBuildFile; fileRef = AA0000300000000000000030 /* rewrite-config.json */; };
 		BB0000310000000000000031 /* HostProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000310000000000000031 /* HostProbe.swift */; };
+		BB0000320000000000000032 /* RewriteSecretGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000320000000000000032 /* RewriteSecretGuard.swift */; };
 		BB0000160000000000000016 /* MasterpieceYayChanZin.ttf in Resources */ = {isa = PBXBuildFile; fileRef = AA0000160000000000000016 /* MasterpieceYayChanZin.ttf */; };
 		BB0000170000000000000017 /* MBoardEN.tiff in Resources */ = {isa = PBXBuildFile; fileRef = AA0000170000000000000017 /* MBoardEN.tiff */; };
 		BB0000180000000000000018 /* MBoardMY.tiff in Resources */ = {isa = PBXBuildFile; fileRef = AA0000180000000000000018 /* MBoardMY.tiff */; };
@@ -64,6 +65,7 @@
 		AA0000290000000000000029 /* RewriteResponse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewriteResponse.swift; sourceTree = "<group>"; };
 		AA0000300000000000000030 /* rewrite-config.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "rewrite-config.json"; sourceTree = "<group>"; };
 		AA0000310000000000000031 /* HostProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostProbe.swift; sourceTree = "<group>"; };
+		AA0000320000000000000032 /* RewriteSecretGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewriteSecretGuard.swift; sourceTree = "<group>"; };
 		AA0000160000000000000016 /* MasterpieceYayChanZin.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = MasterpieceYayChanZin.ttf; sourceTree = "<group>"; };
 		AA0000170000000000000017 /* MBoardEN.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = MBoardEN.tiff; sourceTree = "<group>"; };
 		AA0000180000000000000018 /* MBoardMY.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = MBoardMY.tiff; sourceTree = "<group>"; };
@@ -130,6 +132,7 @@
 				AA0000080000000000000008 /* LearnedWords.swift */,
 				AA0000090000000000000009 /* TextReplacements.swift */,
 				AA0000270000000000000027 /* RewriteMasking.swift */,
+				AA0000320000000000000032 /* RewriteSecretGuard.swift */,
 				AA0000280000000000000028 /* RewriteConfig.swift */,
 				AA0000290000000000000029 /* RewriteResponse.swift */,
 			);
@@ -247,6 +250,7 @@
 				BB0000080000000000000008 /* LearnedWords.swift in Sources */,
 				BB0000090000000000000009 /* TextReplacements.swift in Sources */,
 				BB0000270000000000000027 /* RewriteMasking.swift in Sources */,
+				BB0000320000000000000032 /* RewriteSecretGuard.swift in Sources */,
 				BB0000280000000000000028 /* RewriteConfig.swift in Sources */,
 				BB0000290000000000000029 /* RewriteResponse.swift in Sources */,
 			);

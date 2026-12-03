@@ -10,6 +10,8 @@ enum RewriteMasking {
         case tooLong
         case handleOrURL
         case path
+        /// Card / API key / password-like draft — refuse send (see `RewriteSecretGuard`).
+        case secret
     }
 
     enum TimeDisplayStyle: Equatable {
@@ -49,6 +51,7 @@ enum RewriteMasking {
         if trimmed.unicodeScalars.count > maxScalars { return .tooLong }
         if containsHandleOrURL(trimmed) { return .handleOrURL }
         if containsPath(trimmed) { return .path }
+        if RewriteSecretGuard.refuses(trimmed) { return .secret }
         return nil
     }
 

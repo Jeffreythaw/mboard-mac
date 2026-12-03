@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import Foundation
 import InputMethodKit
 
@@ -65,6 +66,12 @@ final class RewriteController {
 
         guard AISuggester.shared.isReady else {
             present([.rewriteError("Key missing — Configure AI…", actionID: "configure")], caret)
+            return
+        }
+
+        // Before any host/clipboard snapshot: Secure Input means we must not read draft text.
+        if IsSecureEventInputEnabled() {
+            present([.rewriteError("Secure input is on — Rewrite disabled")], caret)
             return
         }
 
@@ -248,6 +255,14 @@ final class RewriteController {
         caret: NSRect,
         savedClipboard: [[String: Data]]? = nil
     ) {
+        // Defense in depth (confirm paths): never send while Secure Input is on.
+        if IsSecureEventInputEnabled() {
+            phase = .idle
+            restorePasteboard(savedClipboard)
+            present([.rewriteError("Secure input is on — Rewrite disabled")], caret)
+            return
+        }
+
         let cfg = RewriteStore.shared.config
         if let reason = RewriteMasking.blockReason(for: snapshot.text, maxScalars: cfg.maxSourceScalars) {
             RewriteCounters.increment(.rejectMask)
@@ -257,6 +272,7 @@ final class RewriteController {
             case .tooLong: msg = "Draft too long (max \(cfg.maxSourceScalars) chars)"
             case .handleOrURL: msg = "Remove @ / links, then retry"
             case .path: msg = "Remove file paths, then retry"
+            case .secret: msg = "Looks like a secret — Rewrite disabled"
             }
             phase = .idle
             restorePasteboard(savedClipboard)
