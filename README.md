@@ -5,9 +5,9 @@
 A native macOS Burmese (Myanmar Unicode) & English Input Method (`InputMethodKit`) using the **Pyidaungsu MM** layout on US QWERTY, with live word suggestions, next-word predictions, optional AI completions, and a menu bar status indicator.
 
 <p>
-  <a href="docs/images/01-burmese-popup.png"><img src="docs/images/01-burmese-popup.png" width="32%" alt="MBoard macOS Burmese candidate popup with Masterpiece Yay Chan Zin font"></a>
-  <a href="docs/images/02-english-popup.png"><img src="docs/images/02-english-popup.png" width="32%" alt="MBoard macOS English smart suggestions"></a>
-  <a href="docs/images/03-menubar-modes.png"><img src="docs/images/03-menubar-modes.png" width="32%" alt="MBoard macOS animated menu bar icon and mode switcher"></a>
+  <a href="docs/images/01-burmese-popup.png"><img src="docs/images/01-burmese-popup.png" width="32%" alt="MBoard macOS Burmese candidate popup with Masterpiece Yay Chan Zin font"></a> <a href="docs/images/02-english-popup.png"><img src="docs/images/02-english-popup.png" width="32%" alt="MBoard macOS English smart suggestions"></a> <a href="docs/images/03-menubar-modes.png"><img src="docs/images/03-menubar-modes.png" width="32%" alt="MBoard macOS animated menu bar icon and mode switcher"></a>
+  <br>
+  <a href="docs/images/04-ai-rewrite.png"><img src="docs/images/04-ai-rewrite.png" width="32%" alt="MBoard macOS AI Rewrite 3 tones in one shot"></a> <a href="docs/images/05-privacy-guard.png"><img src="docs/images/05-privacy-guard.png" width="32%" alt="MBoard macOS Privacy Masking and Secret Guard"></a> <a href="docs/images/06-personal-learning-multikey.png"><img src="docs/images/06-personal-learning-multikey.png" width="32%" alt="MBoard macOS Offline Personal Learning and 3-Key Gemini Auto-Rotation"></a>
 </p>
 
 ## Credits & Attribution
@@ -24,7 +24,7 @@ A native macOS Burmese (Myanmar Unicode) & English Input Method (`InputMethodKit
   - Burmese conversational phrases, learned words, bigrams, and 41k-word dictionary ranking.
   - English completions via macOS `NSSpellChecker`, typo/contraction fixes, built-in everyday & engineering vocabulary, and next-word phrase continuations.
   - Candidate navigation: `Tab` accepts first/highlighted suggestion, `↑` / `↓` + `Enter` selects, `Esc` dismisses.
-- **Optional AI Smart Suggestions (`✦`)**: Supports Gemini or OpenAI-compatible endpoints via `~/Library/Application Support/MBoard/ai-config.json` (with privacy guard skipping digits, `@`, and URLs). Keep your API key only in that local file (mode `0600`); never commit it.
+- **Optional AI Smart Suggestions (`✦`)**: Supports Gemini (`x-goog-api-key` header, plus optional `apiKeys` array for 3-key automatic quota rotation on HTTP `429` / `RESOURCE_EXHAUSTED`) or OpenAI-compatible endpoints via `~/Library/Application Support/MBoard/ai-config.json` (with privacy guard skipping digits, `@`, and URLs). Keep your API keys only in that local file (mode `0600`); never commit them.
 - **AI Rewrite (MVP-0)**: Configurable hotkey (default **`⌃⌥R`**) or **AI Rewrite…** menu → one API call returns Friendly / Professional / Brief candidates in the popup. Tone hints share the colourful keyboard **AccentPalette** (Friendly / Professional / Brief = row colours; ✦ = top row; error / confirm use system red / orange; selected rows keep a 6pt accent pill). **Works in all apps** by default (`allowedBundleIDs` empty = allow-all). Restrict via optional non-empty `allowedBundleIDs`, or hard-block hosts with `deniedBundleIDs` (shipped defaults cover Keychain Access, Passwords, and major password managers; deny always wins). Optional `customMaskTerms` in `~/Library/Application Support/MBoard/rewrite-config.json` (default `[]`) masks listed whole words/phrases to reversible `{C#}` (case-insensitive, Unicode boundaries, longest first; Myanmar OK) alongside digit/time `{N#}`/`{T#}`. Safety: refuses when **Secure Input** is on (no draft read/send); masks digits & times (+ custom terms); blocks `@` / URLs / paths; refuses Luhn card runs, common API-key prefixes, and password/OTP/PIN near secret tokens (error row, never a modal); 500-scalar cap; browsers confirm every session; other apps confirm once (persisted; **Reset Rewrite App Permissions** clears); WhatsApp / Messages / Notes prefer Tier A replace; other hosts try Tier A then Tier B guided Copy → preview → Paste with clipboard restore. API key stays local — never git.
 - **Optional AI Personal Learning (opt-in, off by default)**: When enabled from the menu bar, MBoard may periodically send privacy-filtered frequent words to your configured AI provider to distill offline personal phrases. Letter-only names can still be included by design; disable the toggle or use **Clear Learned Words** to stop.
 - **Menu Bar Status Indicator**: Colourful animated typing keyboard icon (MM = Myanmar-flag colours, EN = blue/cyan/violet; classic monochrome via the **Colorful Keyboard Icon** toggle), dimmed when macOS is on another input source. Animation is pulse-driven (rate-limited ~14 Hz) and stops after ~10s idle for battery; Reduce Motion / animation toggle freeze on frame 0. MM vs EN also differ by space-bar shape (three dots vs one). While **AI Rewrite** is in flight a ✦ badge overlays the keyboard (AccentPalette AI / error tones; static under Reduce Motion or with animation off; still drawn under Differentiate Without Colour; hidden when MBoard is inactive). Slow **AI Smart Suggestions** (>300ms after debounce) reuse the same ✦ without overriding Rewrite.
@@ -42,8 +42,8 @@ zsh ./install.sh && killall TextInputMenuAgent 2>/dev/null || true
 
 ```zsh
 # After a Release build of MBoard.app:
-zsh ./scripts/build-pkg.sh v0.3.0
-# → build/MBoard-v0.3.0.pkg  (embeds build/mboard-register; postinstall logs to /tmp/mboard-install.log)
+zsh ./scripts/build-pkg.sh v0.4.0
+# → build/MBoard-v0.4.0.pkg  (embeds build/mboard-register; postinstall logs to /tmp/mboard-install.log)
 ```
 
 **Signing caveat:** release scripts ad-hoc sign with `codesign --sign -`; the `.pkg` is **not** notarized. On another Mac, Gatekeeper will block a normal double-click — right-click → **Open** the first time. Shipping to end users needs an Apple Developer ID, `productsign`, and `notarytool`.
