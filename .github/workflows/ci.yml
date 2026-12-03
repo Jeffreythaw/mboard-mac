@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  test-and-build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run test suites and naming guard
+        run: ./run_tests.sh
+
+      - name: Build MBoard (Release)
+        run: |
+          xcodebuild -project MBoard.xcodeproj \
+            -scheme MBoard \
+            -configuration Release \
+            -derivedDataPath build \
+            build -quiet
