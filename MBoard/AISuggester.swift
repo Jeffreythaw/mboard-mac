@@ -47,6 +47,12 @@ final class AISuggester {
     private var cache: [String: [String]] = [:]
     private var cacheOrder: [String] = []
     private var activeTask: Task<Void, Never>?
+    /// True while this suggester owns the menu-bar ✦ badge (slow AI completion path).
+    private var suggestionBadgeArmed = false
+    /// App wiring (StatusBar): return false while Rewrite owns the badge.
+    var shouldArmSuggestionBadge: (() -> Bool)?
+    /// App wiring (StatusBar): `true` = show sending ✦; `false` = clear if we armed it.
+    var onSuggestionBadge: ((Bool) -> Void)?
 
     private init() {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -120,6 +126,19 @@ final class AISuggester {
     func cancelPending() {
         activeTask?.cancel()
         activeTask = nil
+        clearSuggestionBadgeIfOwned()
+    }
+
+    private func clearSuggestionBadgeIfOwned() {
+        guard suggestionBadgeArmed else { return }
+        suggestionBadgeArmed = false
+        onSuggestionBadge?(false)
+    }
+
+    private func armSuggestionBadgeIfStillPending() {
+        guard shouldArmSuggestionBadge?() ?? true else { return }
+        suggestionBadgeArmed = true
+        onSuggestionBadge?(true)
     }
 
     /// One-shot rewrite: Friendly / Professional / Brief in a single API round-trip.
@@ -214,6 +233,14 @@ final class AISuggester {
             try? await Task.sleep(nanoseconds: 300_000_000) // 300ms pause debounce
             guard !Task.isCancelled else { return }
 
+            // Phase 2: show ✦ only when the network fetch itself exceeds 300ms.
+            let badgeDelay = RewriteActivityBadge.suggestionBadgeDelaySeconds
+            let badgeWait = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(badgeDelay * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                self.armSuggestionBadgeIfStillPending()
+            }
+
             let words = await Self.fetchFromAPI(
                 cfg: cfg,
                 apiKey: key,
@@ -222,6 +249,8 @@ final class AISuggester {
                 language: language,
                 userStyleContext: userStyleContext
             )
+            badgeWait.cancel()
+            self.clearSuggestionBadgeIfOwned()
             guard !Task.isCancelled, !words.isEmpty else { return }
 
             self.storeCache(key: cacheKey, value: words)

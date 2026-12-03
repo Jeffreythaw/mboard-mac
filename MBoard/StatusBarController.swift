@@ -101,6 +101,19 @@ final class StatusBarController: NSObject {
         AIUserLearner.shared.onStateChanged = { [weak self] in
             self?.rebuildMenu()
         }
+
+        // Phase-2 AI Smart Suggestions ✦: arm only when Rewrite is idle.
+        AISuggester.shared.shouldArmSuggestionBadge = {
+            !RewriteController.shared.isActive
+        }
+        AISuggester.shared.onSuggestionBadge = { [weak self] arm in
+            guard let self else { return }
+            if arm {
+                self.setRewriteActivity(.sending)
+            } else if self.rewriteActivity == .sending, !RewriteController.shared.isActive {
+                self.setRewriteActivity(.idle)
+            }
+        }
     }
 
     func setActiveInputSource(_ active: Bool) {
