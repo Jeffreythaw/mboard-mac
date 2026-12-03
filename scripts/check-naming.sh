@@ -14,6 +14,17 @@ PATTERN = re.compile(r"eimg|eimaung|ei[\s_-]*maung", re.IGNORECASE)
 SKIP_DIRS = {".git", "build"}
 SKIP_FILES = {pathlib.Path("scripts/check-naming.sh")}
 
+# Find exact line range of the "## Unreleased" section in CHANGELOG.md.
+changelog_lines = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+unreleased_start = None
+unreleased_end = len(changelog_lines) + 1
+for i, line in enumerate(changelog_lines, start=1):
+    if line.strip() == "## Unreleased":
+        unreleased_start = i
+    elif unreleased_start is not None and line.startswith("## "):
+        unreleased_end = i
+        break
+
 # Explicit, minimal allow-list for required MIT attribution & Unreleased migration guide.
 def is_allowed(rel: pathlib.Path, line_no: int, line: str) -> bool:
     s = rel.as_posix()
@@ -23,7 +34,12 @@ def is_allowed(rel: pathlib.Path, line_no: int, line: str) -> bool:
         return True
     if s == "HANDOFF.md" and line_no == 8 and "https://github.com/eimg/mboard.git" in line:
         return True
-    if s == "CHANGELOG.md" and 5 <= line_no <= 12 and "com.eimg.inputmethod.MBoard" in line:
+    if (
+        s == "CHANGELOG.md"
+        and unreleased_start is not None
+        and unreleased_start < line_no < unreleased_end
+        and "com.eimg.inputmethod.MBoard" in line
+    ):
         return True
     return False
 
@@ -83,3 +99,9 @@ if prefix_errors:
 
 print(f"check-naming: OK (prefix={EXPECTED_PREFIX}, attribution allow-list verified)")
 PY
+
+if command -v plutil >/dev/null 2>&1; then
+    plutil -lint MBoard/Info.plist MBoard/Resources/en.lproj/InfoPlist.strings
+else
+    echo "check-naming: skipping plutil -lint (plutil not available on $(uname -s))"
+fi
