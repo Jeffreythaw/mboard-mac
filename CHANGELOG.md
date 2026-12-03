@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - **Bundle ID renamed to `com.jeffreythaw.inputmethod.MBoard`** (`.Burmese`, `.English`, `.pkg`, and queue `com.jeffreythaw.mboard.learned-words`). Learned words and `ai-config` in `~/Library/Application Support/MBoard/` are kept automatically. Existing users should run this one-time migration and cleanup in order:
   1. Quit MBoard: `killall MBoard`

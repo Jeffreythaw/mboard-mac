@@ -14,18 +14,18 @@ PATTERN = re.compile(r"eimg|eimaung|ei[\s_-]*maung", re.IGNORECASE)
 SKIP_DIRS = {".git", "build"}
 SKIP_FILES = {pathlib.Path("scripts/check-naming.sh")}
 
-# Find exact line range of the "## Unreleased" section in CHANGELOG.md.
+# Find exact line range of the "## 0.4.0" migration section in CHANGELOG.md.
 changelog_lines = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
-unreleased_start = None
-unreleased_end = len(changelog_lines) + 1
+migration_start = None
+migration_end = len(changelog_lines) + 1
 for i, line in enumerate(changelog_lines, start=1):
-    if line.strip() == "## Unreleased":
-        unreleased_start = i
-    elif unreleased_start is not None and line.startswith("## "):
-        unreleased_end = i
+    if line.strip() == "## 0.4.0":
+        migration_start = i
+    elif migration_start is not None and line.startswith("## "):
+        migration_end = i
         break
 
-# Explicit, minimal allow-list for required MIT attribution & Unreleased migration guide.
+# Explicit, minimal allow-list for required MIT attribution & 0.4.0 migration guide.
 def is_allowed(rel: pathlib.Path, line_no: int, line: str) -> bool:
     s = rel.as_posix()
     if s == "LICENSE" and line_no == 3 and "original MBoard core by Ei Maung, https://github.com/eimg/mboard" in line:
@@ -36,8 +36,8 @@ def is_allowed(rel: pathlib.Path, line_no: int, line: str) -> bool:
         return True
     if (
         s == "CHANGELOG.md"
-        and unreleased_start is not None
-        and unreleased_start < line_no < unreleased_end
+        and migration_start is not None
+        and migration_start < line_no < migration_end
         and "com.eimg.inputmethod.MBoard" in line
     ):
         return True
