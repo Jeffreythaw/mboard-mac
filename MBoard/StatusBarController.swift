@@ -327,6 +327,14 @@ final class StatusBarController: NSObject {
         rewriteItem.target = self
         m.addItem(rewriteItem)
 
+        let resetRewriteItem = NSMenuItem(
+            title: "Reset Rewrite App Permissions",
+            action: #selector(handleResetRewritePermissions),
+            keyEquivalent: ""
+        )
+        resetRewriteItem.target = self
+        m.addItem(resetRewriteItem)
+
         let cfgItem = NSMenuItem(title: "Configure AI Key…", action: #selector(handleOpenAIConfig), keyEquivalent: "")
         cfgItem.target = self
         m.addItem(cfgItem)
@@ -421,6 +429,10 @@ final class StatusBarController: NSObject {
             return
         }
         onRewrite?()
+    }
+
+    @objc private func handleResetRewritePermissions() {
+        RewriteStore.shared.resetAppPermissions()
     }
 
     @objc private func handleToggleAnimation() {

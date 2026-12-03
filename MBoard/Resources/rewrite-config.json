@@ -7,6 +7,15 @@
   "allowedBundleIDs" : [
 
   ],
+  "deniedBundleIDs" : [
+    "com.apple.keychainaccess",
+    "com.apple.Passwords",
+    "com.1password.1password",
+    "com.bitwarden.desktop",
+    "org.keepassxc.keepassxc",
+    "com.nordsec.nordpass",
+    "me.proton.pass.electron"
+  ],
   "browserBundleIDs" : [
     "com.google.Chrome",
     "com.apple.Safari",

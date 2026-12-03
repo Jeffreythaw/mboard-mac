@@ -10,14 +10,43 @@ struct RewriteConfig: Codable, Equatable {
     /// Optional restrict list. **Empty = all apps** (ship default). Non-empty limits Rewrite
     /// to those bundle IDs only (power-user / future UI). Safety defaults stay elsewhere:
     /// digit/time masking, `@`/URL/path blocks, 500-scalar cap, browser confirm-every-session,
-    /// first-use confirm for other apps, Tier A vs Tier B replace paths.
+    /// persisted first-use confirm for other apps, deny-list for password managers / Keychain,
+    /// Tier A vs Tier B replace paths.
     var allowedBundleIDs: [String]
+    /// Hard deny list — always refused, even when `allowedBundleIDs` is empty (allow-all)
+    /// or explicitly includes the id. Missing JSON key → shipped defaults.
+    var deniedBundleIDs: [String]
     /// Browser hosts require confirm-every-session in MVP-0.
     var browserBundleIDs: [String]
     /// Hosts where selection/substring replace is preferred Tier A (others still try A then B).
     var tierABundleIDs: [String]
     /// Optional Burmese register hint (MVP-1 polish; stored here for forward compat).
     var burmeseRegister: String?
+
+    /// Verified macOS password-manager / Keychain / Passwords bundle IDs (local Info.plist
+    /// or vendor/brew quit identifiers — not guessed).
+    static let defaultDeniedBundleIDs: [String] = [
+        "com.apple.keychainaccess",       // Keychain Access.app Info.plist
+        "com.apple.Passwords",            // Passwords.app Info.plist (Sequoia+)
+        "com.1password.1password",        // 1Password deploy docs / brew quit
+        "com.bitwarden.desktop",          // Bitwarden brew quit / Info.plist
+        "org.keepassxc.keepassxc",        // KeePassXC CMake + brew quit
+        "com.nordsec.nordpass",           // NordPass brew quit
+        "me.proton.pass.electron",        // Proton Pass brew Preferences id
+    ]
+
+    /// Exact pre-allow-all shipped allowlist (9 ids at fe579e4 / pre-KEY-27).
+    static let legacyShippedAllowlist: [String] = [
+        "net.whatsapp.WhatsApp",
+        "com.apple.MobileSMS",
+        "com.apple.Notes",
+        "ru.keepcoder.Telegram",
+        "com.google.Chrome",
+        "com.apple.Safari",
+        "company.thebrowser.Browser",
+        "com.brave.Browser",
+        "com.microsoft.edgemac",
+    ]
 
     static let shippedDefault = RewriteConfig(
         rewriteHotkey: "ctrl+option+r",
@@ -26,6 +55,7 @@ struct RewriteConfig: Codable, Equatable {
         requestTimeoutSeconds: 8,
         maxTokens: 400,
         allowedBundleIDs: [],
+        deniedBundleIDs: defaultDeniedBundleIDs,
         browserBundleIDs: [
             "com.google.Chrome",
             "com.apple.Safari",
@@ -42,9 +72,64 @@ struct RewriteConfig: Codable, Equatable {
         burmeseRegister: nil
     )
 
-    /// Empty allowlist ⇒ every app. Non-empty ⇒ only listed bundle IDs.
+    enum CodingKeys: String, CodingKey {
+        case rewriteHotkey
+        case undoRewriteHotkey
+        case maxSourceScalars
+        case requestTimeoutSeconds
+        case maxTokens
+        case allowedBundleIDs
+        case deniedBundleIDs
+        case browserBundleIDs
+        case tierABundleIDs
+        case burmeseRegister
+    }
+
+    init(
+        rewriteHotkey: String,
+        undoRewriteHotkey: String,
+        maxSourceScalars: Int,
+        requestTimeoutSeconds: Double,
+        maxTokens: Int,
+        allowedBundleIDs: [String],
+        deniedBundleIDs: [String],
+        browserBundleIDs: [String],
+        tierABundleIDs: [String],
+        burmeseRegister: String?
+    ) {
+        self.rewriteHotkey = rewriteHotkey
+        self.undoRewriteHotkey = undoRewriteHotkey
+        self.maxSourceScalars = maxSourceScalars
+        self.requestTimeoutSeconds = requestTimeoutSeconds
+        self.maxTokens = maxTokens
+        self.allowedBundleIDs = allowedBundleIDs
+        self.deniedBundleIDs = deniedBundleIDs
+        self.browserBundleIDs = browserBundleIDs
+        self.tierABundleIDs = tierABundleIDs
+        self.burmeseRegister = burmeseRegister
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        rewriteHotkey = try c.decode(String.self, forKey: .rewriteHotkey)
+        undoRewriteHotkey = try c.decode(String.self, forKey: .undoRewriteHotkey)
+        maxSourceScalars = try c.decode(Int.self, forKey: .maxSourceScalars)
+        requestTimeoutSeconds = try c.decode(Double.self, forKey: .requestTimeoutSeconds)
+        maxTokens = try c.decode(Int.self, forKey: .maxTokens)
+        allowedBundleIDs = try c.decode([String].self, forKey: .allowedBundleIDs)
+        // Missing key → shipped deny defaults (backward compatible with pre-KEY-30 JSON).
+        deniedBundleIDs = try c.decodeIfPresent([String].self, forKey: .deniedBundleIDs)
+            ?? Self.defaultDeniedBundleIDs
+        browserBundleIDs = try c.decode([String].self, forKey: .browserBundleIDs)
+        tierABundleIDs = try c.decode([String].self, forKey: .tierABundleIDs)
+        burmeseRegister = try c.decodeIfPresent(String.self, forKey: .burmeseRegister)
+    }
+
+    /// Denied always wins. Empty allowlist ⇒ every non-denied app. Non-empty ⇒ only listed
+    /// (and still not denied). Empty bundle id is never allowed.
     func isAllowed(bundleID: String) -> Bool {
         guard !bundleID.isEmpty else { return false }
+        if deniedBundleIDs.contains(bundleID) { return false }
         if allowedBundleIDs.isEmpty { return true }
         return allowedBundleIDs.contains(bundleID)
     }
@@ -55,6 +140,61 @@ struct RewriteConfig: Codable, Equatable {
 
     func isTierA(bundleID: String) -> Bool {
         tierABundleIDs.contains(bundleID)
+    }
+}
+
+/// Pure allowlist migration helper (Foundation-only — covered by `RewriteTests`).
+enum RewriteAllowlistMigration {
+    /// Clear only when the list is **exactly** the 9 pre-allow-all shipped ids (order-insensitive).
+    /// Custom lists and already-empty allow-all are preserved.
+    static func shouldClearLegacyAllowlist(_ allowedBundleIDs: [String]) -> Bool {
+        Set(allowedBundleIDs) == Set(RewriteConfig.legacyShippedAllowlist)
+    }
+}
+
+/// Short app label for Rewrite confirm rows (fallback: last bundle-id component).
+enum RewriteAppNaming {
+    static func shortAppName(_ bundleID: String) -> String {
+        switch bundleID {
+        case "net.whatsapp.WhatsApp": return "WhatsApp"
+        case "com.apple.MobileSMS": return "Messages"
+        case "com.apple.Notes": return "Notes"
+        case "ru.keepcoder.Telegram": return "Telegram"
+        case "com.google.Chrome": return "Chrome"
+        case "com.apple.Safari": return "Safari"
+        case "company.thebrowser.Browser": return "Arc"
+        case "com.brave.Browser": return "Brave"
+        case "com.microsoft.edgemac": return "Edge"
+        case "com.operasoftware.Opera": return "Opera"
+        case "com.apple.mail": return "Mail"
+        case "com.apple.TextEdit": return "TextEdit"
+        case "com.apple.keychainaccess": return "Keychain Access"
+        case "com.apple.Passwords": return "Passwords"
+        case "com.1password.1password": return "1Password"
+        case "com.bitwarden.desktop": return "Bitwarden"
+        case "org.keepassxc.keepassxc": return "KeePassXC"
+        case "com.nordsec.nordpass": return "NordPass"
+        case "me.proton.pass.electron": return "Proton Pass"
+        default:
+            return bundleID.split(separator: ".").last.map(String.init) ?? bundleID
+        }
+    }
+}
+
+/// Pure confirm-policy helper (session vs persisted). AppKit `RewriteStore` owns storage.
+enum RewriteConfirmPolicy {
+    /// Browsers: every process session. Non-browsers: once persisted (survives relaunch).
+    static func needsConfirm(
+        bundleID: String,
+        isBrowser: Bool,
+        sessionConfirmed: Set<String>,
+        persistedConfirmed: Set<String>
+    ) -> Bool {
+        guard !bundleID.isEmpty else { return true }
+        if isBrowser {
+            return !sessionConfirmed.contains(bundleID)
+        }
+        return !persistedConfirmed.contains(bundleID)
     }
 }
 
@@ -135,6 +275,7 @@ enum RewriteConfigLoader {
         if cfg.requestTimeoutSeconds <= 0 { cfg.requestTimeoutSeconds = RewriteConfig.shippedDefault.requestTimeoutSeconds }
         if cfg.maxTokens <= 0 { cfg.maxTokens = RewriteConfig.shippedDefault.maxTokens }
         // Empty allowlist means allow-all — do not refill from a legacy WhatsApp-only list.
+        // Missing deniedBundleIDs already filled by Decode (decodeIfPresent → defaults).
         return cfg
     }
 

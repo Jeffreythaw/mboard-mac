@@ -31,23 +31,30 @@ import Foundation
             )
         }
 
-        // --- Config decode / allow-all policy ---
+        // --- Config decode / allow-all + deny policy ---
         do {
             let cfg = RewriteConfig.shippedDefault
             check("allow-all empty list: WhatsApp", cfg.isAllowed(bundleID: "net.whatsapp.WhatsApp"))
             check("allow-all empty list: Mail", cfg.isAllowed(bundleID: "com.apple.mail"))
             check("allow-all empty list: TextEdit", cfg.isAllowed(bundleID: "com.apple.TextEdit"))
             check("deny empty bundle id", !cfg.isAllowed(bundleID: ""))
+            check("deny Keychain Access", !cfg.isAllowed(bundleID: "com.apple.keychainaccess"))
+            check("deny Passwords.app", !cfg.isAllowed(bundleID: "com.apple.Passwords"))
+            check("deny 1Password", !cfg.isAllowed(bundleID: "com.1password.1password"))
+            check("deny Bitwarden", !cfg.isAllowed(bundleID: "com.bitwarden.desktop"))
             check("Chrome is browser", cfg.isBrowser(bundleID: "com.google.Chrome"))
             check("WhatsApp is Tier A", cfg.isTierA(bundleID: "net.whatsapp.WhatsApp"))
             check("Chrome not Tier A", !cfg.isTierA(bundleID: "com.google.Chrome"))
             check("max scalars 500", cfg.maxSourceScalars == 500)
             check("shipped allowlist empty (= all apps)", cfg.allowedBundleIDs.isEmpty)
+            check("shipped deny list non-empty", !cfg.deniedBundleIDs.isEmpty)
 
             var restricted = cfg
-            restricted.allowedBundleIDs = ["net.whatsapp.WhatsApp"]
+            restricted.allowedBundleIDs = ["net.whatsapp.WhatsApp", "com.1password.1password"]
             check("restrict list allows WhatsApp", restricted.isAllowed(bundleID: "net.whatsapp.WhatsApp"))
             check("restrict list denies Mail", !restricted.isAllowed(bundleID: "com.apple.mail"))
+            check("denied beats allowed (1Password on allowlist)",
+                  !restricted.isAllowed(bundleID: "com.1password.1password"))
 
             guard let data = RewriteConfigLoader.encode(cfg),
                   let round = RewriteConfigLoader.decode(data) else {
@@ -56,6 +63,99 @@ import Foundation
             }
             check("config round-trip keeps empty allowlist",
                   round.allowedBundleIDs.isEmpty)
+            check("config round-trip keeps deny list",
+                  round.deniedBundleIDs == cfg.deniedBundleIDs)
+        }
+
+        // --- Legacy allowlist migration (exact 9 only) ---
+        do {
+            let legacy = RewriteConfig.legacyShippedAllowlist
+            check("legacy allowlist is 9 ids", legacy.count == 9)
+            check("migrate clears exact legacy set",
+                  RewriteAllowlistMigration.shouldClearLegacyAllowlist(legacy))
+            check("migrate clears legacy regardless of order",
+                  RewriteAllowlistMigration.shouldClearLegacyAllowlist(legacy.reversed()))
+            check("migrate preserves custom list",
+                  !RewriteAllowlistMigration.shouldClearLegacyAllowlist(
+                    ["net.whatsapp.WhatsApp", "com.apple.mail"]))
+            check("migrate skips already-empty allow-all",
+                  !RewriteAllowlistMigration.shouldClearLegacyAllowlist([]))
+            var almost = legacy
+            almost.append("com.apple.mail")
+            check("migrate skips legacy+extra",
+                  !RewriteAllowlistMigration.shouldClearLegacyAllowlist(almost))
+            check("migrate skips subset of legacy",
+                  !RewriteAllowlistMigration.shouldClearLegacyAllowlist(Array(legacy.prefix(8))))
+        }
+
+        // --- Confirm policy + short names ---
+        do {
+            check(
+                "browser needs confirm each session",
+                RewriteConfirmPolicy.needsConfirm(
+                    bundleID: "com.apple.Safari",
+                    isBrowser: true,
+                    sessionConfirmed: [],
+                    persistedConfirmed: ["com.apple.Safari"]
+                )
+            )
+            check(
+                "browser confirmed this session",
+                !RewriteConfirmPolicy.needsConfirm(
+                    bundleID: "com.apple.Safari",
+                    isBrowser: true,
+                    sessionConfirmed: ["com.apple.Safari"],
+                    persistedConfirmed: []
+                )
+            )
+            check(
+                "non-browser needs confirm until persisted",
+                RewriteConfirmPolicy.needsConfirm(
+                    bundleID: "com.apple.mail",
+                    isBrowser: false,
+                    sessionConfirmed: [],
+                    persistedConfirmed: []
+                )
+            )
+            check(
+                "non-browser persisted skips confirm",
+                !RewriteConfirmPolicy.needsConfirm(
+                    bundleID: "com.apple.mail",
+                    isBrowser: false,
+                    sessionConfirmed: [],
+                    persistedConfirmed: ["com.apple.mail"]
+                )
+            )
+            check("short name Safari", RewriteAppNaming.shortAppName("com.apple.Safari") == "Safari")
+            check("short name fallback",
+                  RewriteAppNaming.shortAppName("com.example.WeirdApp") == "WeirdApp")
+        }
+
+        // --- Old JSON without deniedBundleIDs still decodes (defaults applied) ---
+        do {
+            let oldJSON = """
+            {
+              "rewriteHotkey": "ctrl+option+r",
+              "undoRewriteHotkey": "ctrl+option+z",
+              "maxSourceScalars": 500,
+              "requestTimeoutSeconds": 8,
+              "maxTokens": 400,
+              "allowedBundleIDs": [],
+              "browserBundleIDs": ["com.apple.Safari"],
+              "tierABundleIDs": ["com.apple.Notes"],
+              "burmeseRegister": null
+            }
+            """
+            guard let data = oldJSON.data(using: .utf8),
+                  let cfg = RewriteConfigLoader.decode(data) else {
+                check("old JSON without deniedBundleIDs decodes", false)
+                return
+            }
+            check("old JSON fills default denied list",
+                  cfg.deniedBundleIDs == RewriteConfig.defaultDeniedBundleIDs)
+            check("old JSON still denies Keychain",
+                  !cfg.isAllowed(bundleID: "com.apple.keychainaccess"))
+            check("old JSON allow-all Mail", cfg.isAllowed(bundleID: "com.apple.mail"))
         }
 
         // --- Shipped JSON resource (repo path; cwd = repo root via run_tests.sh) ---
@@ -74,6 +174,8 @@ import Foundation
                 check("shipped json allow-all Mail", cfg.isAllowed(bundleID: "com.apple.mail"))
                 check("shipped json has Safari browser", cfg.isBrowser(bundleID: "com.apple.Safari"))
                 check("shipped json empty allowlist (= all apps)", cfg.allowedBundleIDs.isEmpty)
+                check("shipped json denies Keychain", !cfg.isAllowed(bundleID: "com.apple.keychainaccess"))
+                check("shipped json has deniedBundleIDs", !cfg.deniedBundleIDs.isEmpty)
             } else {
                 check("shipped rewrite-config.json readable", false, candidates.map(\.path).joined(separator: " | "))
             }

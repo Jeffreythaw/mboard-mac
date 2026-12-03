@@ -81,9 +81,10 @@ final class RewriteController {
         if let snap = snapshotTierA(client: client, imeBuffer: imeBuffer, bundleID: bundleID) {
             if RewriteStore.shared.needsConfirm(bundleID: bundleID) {
                 phase = .awaitingAppConfirm(snapshot: snap)
+                let name = RewriteAppNaming.shortAppName(bundleID)
                 let label = cfg.isBrowser(bundleID: bundleID)
-                    ? "Allow AI Rewrite in this browser this session?"
-                    : "Allow AI Rewrite in \(shortAppName(bundleID))?"
+                    ? "Allow AI Rewrite in \(name) this session?"
+                    : "Allow AI Rewrite in \(name)?"
                 present([.rewriteConfirm(label, actionID: "confirm-app")], caret)
                 return
             }
@@ -502,17 +503,6 @@ final class RewriteController {
 
     func frontmostBundleID() -> String? {
         NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-    }
-
-    private func shortAppName(_ bundleID: String) -> String {
-        switch bundleID {
-        case "net.whatsapp.WhatsApp": return "WhatsApp"
-        case "com.apple.MobileSMS": return "Messages"
-        case "com.apple.Notes": return "Notes"
-        case "ru.keepcoder.Telegram": return "Telegram"
-        default:
-            return bundleID.split(separator: ".").last.map(String.init) ?? bundleID
-        }
     }
 
     static func previewPrefix(_ text: String, max: Int) -> String {
