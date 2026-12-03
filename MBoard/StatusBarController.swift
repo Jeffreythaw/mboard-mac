@@ -64,6 +64,8 @@ final class StatusBarController: NSObject {
 
         // Icon-only menubar item (animated keyboard). Language M/E for the *system*
         // Input menu comes from ComponentInputModeDict icons — not this NSStatusItem.
+        // A separate "MBoard" label beside the system input-source icon is macOS's
+        // Input menu (ModeNameVisible), not this NSStatusItem — toggle it from our menu.
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
             button.title = ""
@@ -259,6 +261,25 @@ final class StatusBarController: NSObject {
         }
     }
 
+    /// macOS Input menu preference (all input sources), not our NSStatusItem title.
+    /// Install scripts no longer force this off — users control it here.
+    private var systemInputSourceNameVisible: Bool {
+        get {
+            UserDefaults(suiteName: "com.apple.menuextra.textinput")?
+                .object(forKey: "ModeNameVisible") as? Bool ?? true
+        }
+        set {
+            let defaults = UserDefaults(suiteName: "com.apple.menuextra.textinput") ?? .standard
+            defaults.set(newValue, forKey: "ModeNameVisible")
+            defaults.synchronize()
+            // TextInputMenuAgent only reloads the name visibility on relaunch.
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
+            task.arguments = ["TextInputMenuAgent"]
+            try? task.run()
+        }
+    }
+
     private func rebuildMenu() {
         let m = NSMenu(title: "")
 
@@ -350,6 +371,15 @@ final class StatusBarController: NSObject {
         colorItem.target = self
         colorItem.state = colorEnabled ? .on : .off
         m.addItem(colorItem)
+
+        let inputNameItem = NSMenuItem(
+            title: "Show System Input Source Name",
+            action: #selector(handleToggleSystemInputSourceName),
+            keyEquivalent: ""
+        )
+        inputNameItem.target = self
+        inputNameItem.state = systemInputSourceNameVisible ? .on : .off
+        m.addItem(inputNameItem)
 
         let clearItem = NSMenuItem(title: "Clear Learned Words", action: #selector(handleClearLearned), keyEquivalent: "")
         clearItem.target = self
@@ -444,6 +474,11 @@ final class StatusBarController: NSObject {
     @objc private func handleToggleIconColor() {
         UserDefaults.standard.set(!colorEnabled, forKey: "mboardIconColorEnabled")
         updateAppearance()
+        rebuildMenu()
+    }
+
+    @objc private func handleToggleSystemInputSourceName() {
+        systemInputSourceNameVisible.toggle()
         rebuildMenu()
     }
 

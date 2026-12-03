@@ -58,6 +58,7 @@ fi
 
 DEST_DIR="$HOME/Library/Input Methods"
 DEST_APP="$DEST_DIR/MBoard.app"
+BURMESE_ID="com.eimg.inputmethod.MBoard.Burmese"
 mkdir -p "$DEST_DIR"
 killall MBoard 2>/dev/null || true
 rm -rf "$DEST_APP"
@@ -65,10 +66,67 @@ cp -R "$NEW_APP" "$DEST_APP"
 xattr -dr com.apple.quarantine "$DEST_APP" 2>/dev/null || true
 codesign --force --deep --sign - "$DEST_APP" 2>/dev/null || true
 
-swift -framework Carbon - "$DEST_APP" << 'SWIFT'
+# Prefer the compiled helper when present next to this script (dev tree / pkg payload).
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REGISTER_BIN=""
+for candidate in \
+    "$SCRIPT_DIR/../build/mboard-register" \
+    "/tmp/MBoard-Install/mboard-register"
+do
+    if [ -x "$candidate" ]; then
+        REGISTER_BIN="$candidate"
+        break
+    fi
+done
+
+open "$DEST_APP" 2>/dev/null || true
+
+probe_burmese() {
+    if [ -n "$REGISTER_BIN" ]; then
+        "$REGISTER_BIN" --probe "$BURMESE_ID" >/dev/null 2>&1
+        return $?
+    fi
+    # Zip installs without the helper: brief Swift stdin probe (needs Developer Tools).
+    swift -framework Carbon - "$BURMESE_ID" <<'PROBE' >/dev/null 2>&1
 import Carbon
-import Foundation
-let appURL = URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL
+let id = CommandLine.arguments[1]
+let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
+let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource] ?? []
+exit(list.isEmpty ? 1 : 0)
+PROBE
+}
+
+echo "Waiting for $BURMESE_ID (up to ~10s)…"
+FOUND=0
+deadline=$((SECONDS + 10))
+while (( SECONDS < deadline )); do
+    if probe_burmese; then
+        FOUND=1
+        break
+    fi
+    sleep 0.5
+done
+if (( FOUND == 0 )); then
+    echo "Timed out waiting for $BURMESE_ID after ~10s — continuing register/enable anyway."
+else
+    echo "Found $BURMESE_ID."
+fi
+
+if [ -n "$REGISTER_BIN" ]; then
+    "$REGISTER_BIN" "$DEST_APP"
+else
+    # Fallback for zip installs without the helper binary (needs Developer Tools).
+    swift -framework Carbon - "$DEST_APP" << 'SWIFT'
+import Carbon
+import CoreFoundation
+
+let appPath = CommandLine.arguments[1]
+let appURL = CFURLCreateWithFileSystemPath(
+    kCFAllocatorDefault,
+    appPath as CFString,
+    CFURLPathStyle.cfurlposixPathStyle,
+    true
+)!
 _ = TISRegisterInputSource(appURL)
 func sourceID(_ src: TISInputSource) -> String? {
     guard let raw = TISGetInputSourceProperty(src, kTISPropertyInputSourceID) else { return nil }
@@ -84,7 +142,13 @@ for id in [
     "com.eimg.inputmethod.MBoard.Burmese",
     "com.eimg.inputmethod.MBoard.English",
 ] {
-    if enabledCount(for: id) > 0 { continue }
+    if enabledCount(for: id) > 0 {
+        if id.hasSuffix(".Burmese") {
+            let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
+            burmeseMode = (TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource])?.first
+        }
+        continue
+    }
     let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
     if let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
        let src = list.first {
@@ -92,14 +156,12 @@ for id in [
         if id.hasSuffix(".Burmese") { burmeseMode = src }
     }
 }
-// Select the mode (not the parent) so TextInputMenuAgent shows M/E mode icons.
 if let burmeseMode { _ = TISSelectInputSource(burmeseMode) }
-let textInput = UserDefaults(suiteName: "com.apple.menuextra.textinput") ?? .standard
-textInput.set(false, forKey: "ModeNameVisible")
-textInput.synchronize()
 SWIFT
+fi
 
 killall TextInputMenuAgent 2>/dev/null || true
 echo ""
 echo "MBoard ${TAG} installed to: $DEST_APP"
 echo "Open System Settings > Keyboard > Input Sources > Edit… if MBoard is not yet visible, then press Shift+Space to switch MM / EN (system icon M ↔ E)."
+echo "Tip: ModeNameVisible is not forced by install — toggle Show System Input Source Name from the MBoard menu if needed."

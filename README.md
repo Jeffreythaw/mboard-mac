@@ -36,7 +36,19 @@ A native macOS Burmese (Myanmar Unicode) & English Input Method (`InputMethodKit
 zsh ./install.sh && killall TextInputMenuAgent 2>/dev/null || true
 ```
 
-Then enable **MBoard** in **System Settings → Keyboard → Input Sources → Edit…** (or select it from the menu bar).
+`install.sh` builds Release, copies into `~/Library/Input Methods/`, opens the app once, polls until TIS sees the Burmese mode (≤~10s), then runs the compiled `build/mboard-register` helper (`TISRegister` + one-time Enable of parent / `.Burmese` / `.English` if needed + `TISSelect` Burmese).
+
+### `.pkg` installer
+
+```zsh
+# After a Release build of MBoard.app:
+zsh ./scripts/build-pkg.sh v0.2.2
+# → build/MBoard-v0.2.2.pkg  (embeds build/mboard-register; postinstall logs to /tmp/mboard-install.log)
+```
+
+Install does **not** force `ModeNameVisible` off. Use the menu bar item → **Show System Input Source Name** if you want the system Input menu label visible or hidden.
+
+Then enable **MBoard** in **System Settings → Keyboard → Input Sources → Edit…** (or select it from the menu bar) if it is not already active.
 
 ## License
 

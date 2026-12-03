@@ -4,6 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 APP_BUNDLE="build/Build/Products/Release/MBoard.app"
+REGISTER_SRC="tools/mboard-register.swift"
+REGISTER_BIN="build/mboard-register"
+BURMESE_ID="com.eimg.inputmethod.MBoard.Burmese"
 
 if [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
     echo "Building MBoard.app (Release) with xcodebuild..."
@@ -29,6 +32,11 @@ else
     codesign --force --deep --sign - "$APP_BUNDLE"
 fi
 
+echo "Compiling mboard-register helper..."
+mkdir -p build
+swiftc -O -framework Carbon "$REGISTER_SRC" -o "$REGISTER_BIN"
+chmod +x "$REGISTER_BIN"
+
 DEST_DIR="$HOME/Library/Input Methods"
 DEST_APP="$DEST_DIR/MBoard.app"
 
@@ -43,86 +51,25 @@ codesign --force --deep --sign - "$DEST_APP"
 # Launch once so IMK/TIS see a live server before Enable (otherwise Enable can no-op
 # until System Settings “Allow … to enable MBoard?” is answered).
 open "$DEST_APP" 2>/dev/null || true
-sleep 1
 
-swift -framework Carbon - "$DEST_APP" << 'SWIFT'
-import Carbon
-import Foundation
+# Poll until TIS sees the Burmese mode (registration can lag after first launch).
+echo "Waiting for $BURMESE_ID (up to ~10s)…"
+FOUND=0
+deadline=$((SECONDS + 10))
+while (( SECONDS < deadline )); do
+    if "$REGISTER_BIN" --probe "$BURMESE_ID" >/dev/null 2>&1; then
+        FOUND=1
+        break
+    fi
+    sleep 0.5
+done
+if (( FOUND == 0 )); then
+    echo "Timed out waiting for $BURMESE_ID after ~10s — continuing register/enable anyway."
+else
+    echo "Found $BURMESE_ID."
+fi
 
-let appPath = CommandLine.arguments[1]
-let appURL = URL(fileURLWithPath: appPath) as CFURL
-let regStatus = TISRegisterInputSource(appURL)
-print("TISRegisterInputSource status: \(regStatus)")
-
-func sourceID(_ src: TISInputSource) -> String? {
-    guard let raw = TISGetInputSourceProperty(src, kTISPropertyInputSourceID) else { return nil }
-    return Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String
-}
-
-/// Enabled-only list count for this id. Re-Enable while any copy is already enabled
-/// creates phantom duplicate “English (MBoard)” rows in the Input menu.
-func enabledCount(for id: String) -> Int {
-    let enabled = TISCreateInputSourceList(nil, false)?.takeRetainedValue() as? [TISInputSource] ?? []
-    return enabled.filter { sourceID($0) == id }.count
-}
-
-func firstSource(id: String) -> TISInputSource? {
-    let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
-    let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource] ?? []
-    return list.first
-}
-
-// Parent IM + per-mode sources (icons M / E live on the modes).
-// Enable at most once per id, gated on the enabled-only list (not list.first IsEnabled).
-let ids = [
-    "com.eimg.inputmethod.MBoard",
-    "com.eimg.inputmethod.MBoard.Burmese",
-    "com.eimg.inputmethod.MBoard.English",
-]
-var burmeseMode: TISInputSource?
-for id in ids {
-    let already = enabledCount(for: id)
-    if already > 0 {
-        print("TISEnableInputSource(\(id)) already enabled (count=\(already)) — skipped")
-        if id.hasSuffix(".Burmese"), let src = firstSource(id: id) { burmeseMode = src }
-        continue
-    }
-    guard let source = firstSource(id: id) else {
-        print("TISEnableInputSource(\(id)) — source not found yet")
-        continue
-    }
-    let st = TISEnableInputSource(source)
-    print("TISEnableInputSource(\(id)) status: \(st) (enabledNow=\(enabledCount(for: id)))")
-    if id.hasSuffix(".Burmese") { burmeseMode = source }
-}
-
-// Collapse accidental multi-enables: keep first enabled instance, disable extras.
-for id in ids where id.hasSuffix(".Burmese") || id.hasSuffix(".English") {
-    let enabled = TISCreateInputSourceList(nil, false)?.takeRetainedValue() as? [TISInputSource] ?? []
-    let matches = enabled.filter { sourceID($0) == id }
-    if matches.count > 1 {
-        for extra in matches.dropFirst() {
-            let st = TISDisableInputSource(extra)
-            print("TISDisableInputSource(extra \(id)) status: \(st)")
-        }
-        print("deduped \(id) → enabledCount=\(enabledCount(for: id))")
-    }
-}
-
-// Select a *mode*, not the parent — parent selection leaves TextInputMenuAgent on the M fallback.
-if let burmeseMode {
-    let st = TISSelectInputSource(burmeseMode)
-    print("TISSelectInputSource(Burmese) status: \(st)")
-}
-
-// Prefer icon-only system Input menu (mode icons M/E); hide source name text.
-let textInput = UserDefaults(suiteName: "com.apple.menuextra.textinput") ?? .standard
-textInput.set(false, forKey: "ModeNameVisible")
-textInput.synchronize()
-let kill = Process()
-kill.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
-kill.arguments = ["TextInputMenuAgent"]
-try? kill.run()
-SWIFT
+"$REGISTER_BIN" "$DEST_APP"
 
 echo "Installed to: $DEST_APP"
+echo "Tip: use the menu bar item → Show System Input Source Name to toggle ModeNameVisible (install no longer forces it off)."
