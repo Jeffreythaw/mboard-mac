@@ -419,6 +419,56 @@ import Foundation
             check("empty doc is empty range", empty.length == 0)
         }
 
+        // --- AccentRole tone mapping (Foundation-only; colours live in AppKit AccentPalette) ---
+        do {
+            check("Friendly → row0", ToneAccent.role(forToneLabel: "Friendly") == .row0)
+            check("Professional → row1", ToneAccent.role(forToneLabel: "Professional") == .row1)
+            check("Brief → row2", ToneAccent.role(forToneLabel: "Brief") == .row2)
+            check("friendly lowercase → row0", ToneAccent.role(forToneLabel: "friendly") == .row0)
+            check("unknown tone → ai", ToneAccent.role(forToneLabel: "Casual") == .ai)
+            check("nil tone → ai", ToneAccent.role(forToneLabel: nil) == .ai)
+            check(
+                "error row wins",
+                ToneAccent.role(
+                    toneLabel: "Friendly",
+                    isAI: true,
+                    isRewrite: true,
+                    isErrorRow: true,
+                    isConfirmRow: false
+                ) == .error
+            )
+            check(
+                "confirm row wins",
+                ToneAccent.role(
+                    toneLabel: nil,
+                    isAI: true,
+                    isRewrite: false,
+                    isErrorRow: false,
+                    isConfirmRow: true
+                ) == .confirm
+            )
+            check(
+                "AI without tone → ai",
+                ToneAccent.role(
+                    toneLabel: nil,
+                    isAI: true,
+                    isRewrite: false,
+                    isErrorRow: false,
+                    isConfirmRow: false
+                ) == .ai
+            )
+            check(
+                "plain completion → nil",
+                ToneAccent.role(
+                    toneLabel: nil,
+                    isAI: false,
+                    isRewrite: false,
+                    isErrorRow: false,
+                    isConfirmRow: false
+                ) == nil
+            )
+        }
+
         precondition(fails == 0, "\(fails) rewrite test(s) failed")
         print("All rewrite tests passed")
     }

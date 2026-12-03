@@ -12,6 +12,7 @@ private final class CandidateRowView: NSView {
     let indexLabel = NSTextField(labelWithString: "")
     let wordLabel = NSTextField(labelWithString: "")
     let hintLabel = NSTextField(labelWithString: "")
+    private let accentPill = NSView()
 
     enum HighlightState {
         case none
@@ -20,6 +21,10 @@ private final class CandidateRowView: NSView {
     }
 
     var highlight: HighlightState = .none {
+        didSet { updateColors() }
+    }
+    /// Accent for ✦ / tone / error / confirm. Nil = no accent colouring.
+    var accentRole: AccentRole? {
         didSet { updateColors() }
     }
     var onClick: (() -> Void)?
@@ -44,8 +49,14 @@ private final class CandidateRowView: NSView {
         hintLabel.alignment = .right
         hintLabel.translatesAutoresizingMaskIntoConstraints = false
 
+        accentPill.wantsLayer = true
+        accentPill.layer?.cornerRadius = 3
+        accentPill.translatesAutoresizingMaskIntoConstraints = false
+        accentPill.isHidden = true
+
         addSubview(indexLabel)
         addSubview(wordLabel)
+        addSubview(accentPill)
         addSubview(hintLabel)
 
         NSLayoutConstraint.activate([
@@ -54,9 +65,14 @@ private final class CandidateRowView: NSView {
             indexLabel.topAnchor.constraint(equalTo: topAnchor, constant: 8),
 
             wordLabel.leadingAnchor.constraint(equalTo: indexLabel.trailingAnchor, constant: 6),
-            wordLabel.trailingAnchor.constraint(lessThanOrEqualTo: hintLabel.leadingAnchor, constant: -8),
+            wordLabel.trailingAnchor.constraint(lessThanOrEqualTo: accentPill.leadingAnchor, constant: -8),
             wordLabel.topAnchor.constraint(equalTo: topAnchor, constant: 6),
             wordLabel.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -6),
+
+            accentPill.widthAnchor.constraint(equalToConstant: 6),
+            accentPill.heightAnchor.constraint(equalToConstant: 6),
+            accentPill.centerYAnchor.constraint(equalTo: hintLabel.centerYAnchor),
+            accentPill.trailingAnchor.constraint(equalTo: hintLabel.leadingAnchor, constant: -4),
 
             hintLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             hintLabel.topAnchor.constraint(equalTo: topAnchor, constant: 8),
@@ -75,23 +91,43 @@ private final class CandidateRowView: NSView {
         onClick?()
     }
 
+    private func accentColor(alpha: CGFloat = 1) -> NSColor? {
+        guard let accentRole else { return nil }
+        let language = StatusBarController.shared.currentLanguage
+        let dark = AccentPalette.isDark(effectiveAppearance)
+        return AccentPalette.color(accentRole, language: language, dark: dark, alpha: alpha)
+    }
+
     private func updateColors() {
+        let accent = accentColor()
         switch highlight {
         case .activeSelected:
             layer?.backgroundColor = NSColor.selectedContentBackgroundColor.cgColor
             wordLabel.textColor = NSColor.selectedMenuItemTextColor
             indexLabel.textColor = NSColor.selectedMenuItemTextColor.withAlphaComponent(0.85)
+            // Selected rows keep hint glyphs readable; show a 6pt accent pill instead of tinted text.
             hintLabel.textColor = NSColor.selectedMenuItemTextColor.withAlphaComponent(0.9)
+            if let accent {
+                accentPill.isHidden = false
+                accentPill.layer?.backgroundColor = accent.cgColor
+            } else {
+                accentPill.isHidden = true
+                accentPill.layer?.backgroundColor = nil
+            }
         case .defaultTab:
             layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.07).cgColor
             wordLabel.textColor = NSColor.labelColor
             indexLabel.textColor = NSColor.secondaryLabelColor
-            hintLabel.textColor = NSColor.secondaryLabelColor
+            hintLabel.textColor = accent ?? NSColor.secondaryLabelColor
+            accentPill.isHidden = true
+            accentPill.layer?.backgroundColor = nil
         case .none:
             layer?.backgroundColor = NSColor.clear.cgColor
             wordLabel.textColor = NSColor.labelColor
             indexLabel.textColor = NSColor.tertiaryLabelColor
-            hintLabel.textColor = NSColor.secondaryLabelColor
+            hintLabel.textColor = accent ?? NSColor.secondaryLabelColor
+            accentPill.isHidden = true
+            accentPill.layer?.backgroundColor = nil
         }
     }
 
@@ -228,6 +264,13 @@ final class CandidatesPanel: NSPanel {
             }
             row.wordLabel.stringValue = item.title
             row.wordLabel.toolTip = item.title
+            row.accentRole = ToneAccent.role(
+                toneLabel: item.toneLabel,
+                isAI: item.isAI,
+                isRewrite: item.isRewrite,
+                isErrorRow: item.isErrorRow,
+                isConfirmRow: item.isConfirmRow
+            )
             row.onClick = { [weak self] in
                 self?.onPick?(item)
             }
@@ -291,6 +334,13 @@ final class CandidatesPanel: NSPanel {
             } else {
                 aiBadge = ""
             }
+            row.accentRole = ToneAccent.role(
+                toneLabel: item.toneLabel,
+                isAI: item.isAI,
+                isRewrite: item.isRewrite,
+                isErrorRow: item.isErrorRow,
+                isConfirmRow: item.isConfirmRow
+            )
             if let sel = selectedIndex {
                 row.highlight = (i == sel) ? .activeSelected : .none
                 if item.isNonInsertableRow {

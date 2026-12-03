@@ -504,33 +504,29 @@ private enum KeyboardIconRenderer {
         (0, 1), (1, 3), (2, 0), (0, 4), (1, 1), (0, 2), (1, 4), (2, 0)
     ]
 
-    // MARK: Palettes (sRGB hex). Row 0 = top keys, row 1 = middle keys, row 2 = bottom keys.
+    // MARK: Palettes — shared AccentPalette (MM flag / EN blue-cyan-violet).
 
-    private static func palette(for language: Language) -> [UInt32] {
-        switch language {
-        case .burmese: return [0xFFC93C, 0x34B233, 0xEA2839]  // Myanmar flag: yellow, green, red
-        case .english: return [0x4FA3FF, 0x22D3EE, 0xA78BFA]  // blue, cyan, violet
+    private static func rowRole(_ row: Int) -> AccentRole {
+        switch row {
+        case 0: return .row0
+        case 1: return .row1
+        default: return .row2
         }
     }
 
-    private static func color(_ hex: UInt32, dark: Bool, alpha: CGFloat = 1) -> NSColor {
-        let r = CGFloat((hex >> 16) & 0xFF) / 255
-        let g = CGFloat((hex >> 8) & 0xFF) / 255
-        let b = CGFloat(hex & 0xFF) / 255
-        // Slightly deeper tones on a light menu bar so yellow / cyan stay readable.
-        let k: CGFloat = dark ? 1.0 : 0.82
-        return NSColor(srgbRed: r * k, green: g * k, blue: b * k, alpha: alpha)
+    private static func color(row: Int, language: Language, dark: Bool, alpha: CGFloat = 1) -> NSColor {
+        AccentPalette.color(rowRole(row), language: language, dark: dark, alpha: alpha)
     }
 
     /// Pressed key = brighter than the resting key (mixed toward white on a dark bar).
-    private static func pressedColor(_ hex: UInt32, dark: Bool) -> NSColor {
-        let base = color(hex, dark: dark)
+    private static func pressedColor(row: Int, language: Language, dark: Bool) -> NSColor {
+        let base = color(row: row, language: language, dark: dark)
         guard dark else { return base }
         return base.blended(withFraction: 0.35, of: .white) ?? base
     }
 
     private static func isDarkMenuBar() -> Bool {
-        NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        AccentPalette.isDark(NSAppearance.currentDrawing())
     }
 
     // MARK: Geometry helpers
@@ -564,7 +560,6 @@ private enum KeyboardIconRenderer {
     static func colorFrame(phase: Int, language: Language) -> NSImage {
         let img = NSImage(size: size, flipped: false) { _ in
             let dark = isDarkMenuBar()
-            let hexes = palette(for: language)
             let p = phase % phaseCount
             let bounce = bounceByPhase[p]
             let (activeRow, activeCol) = activeKeyByPhase[p]
@@ -573,7 +568,7 @@ private enum KeyboardIconRenderer {
             // Keyboard body: soft tint of the top-row colour + neutral outline.
             let frameRect = NSRect(x: 1.5, y: 2.5 + bounce, width: 19.0, height: 12.5)
             let body = NSBezierPath(roundedRect: frameRect, xRadius: 2.4, yRadius: 2.4)
-            color(hexes[0], dark: dark, alpha: dark ? 0.16 : 0.12).setFill()
+            color(row: 0, language: language, dark: dark, alpha: dark ? 0.16 : 0.12).setFill()
             body.fill()
             NSColor.labelColor.withAlphaComponent(dark ? 0.85 : 0.78).setStroke()
             body.lineWidth = 1.35
@@ -581,14 +576,14 @@ private enum KeyboardIconRenderer {
 
             // Keys (rows 0–1), one colour per row.
             for row in 0..<2 {
-                let base = color(hexes[row], dark: dark, alpha: 0.88)
+                let base = color(row: row, language: language, dark: dark, alpha: 0.88)
                 for col in 0..<5 {
                     let pressed = (row == activeRow && col == activeCol)
                     let rect = keyRect(row: row, col: col, bounce: bounce, pressed: pressed)
                     if pressed {
-                        color(hexes[row], dark: dark, alpha: 0.38).setFill()
+                        color(row: row, language: language, dark: dark, alpha: 0.38).setFill()
                         fillRounded(rect.insetBy(dx: -0.9, dy: -0.9), radius: 1.0)
-                        pressedColor(hexes[row], dark: dark).setFill()
+                        pressedColor(row: row, language: language, dark: dark).setFill()
                     } else {
                         base.setFill()
                     }
@@ -598,16 +593,16 @@ private enum KeyboardIconRenderer {
 
             // Row 2: side keys + space bar in the bottom-row colour.
             let y2 = 4.9 + bounce
-            let bottom = color(hexes[2], dark: dark, alpha: 0.88)
+            let bottom = color(row: 2, language: language, dark: dark, alpha: 0.88)
             bottom.setFill()
             fillRounded(NSRect(x: 3.5, y: y2, width: 2.5, height: 1.9))
             fillRounded(NSRect(x: 16.0, y: y2, width: 2.5, height: 1.9))
             let spacePressed = (activeRow == 2)
             let spaceRect = keyRect(row: 2, col: 0, bounce: bounce, pressed: spacePressed)
             if spacePressed {
-                color(hexes[2], dark: dark, alpha: 0.38).setFill()
+                color(row: 2, language: language, dark: dark, alpha: 0.38).setFill()
                 fillRounded(spaceRect.insetBy(dx: -0.9, dy: -0.9), radius: 1.0)
-                pressedColor(hexes[2], dark: dark).setFill()
+                pressedColor(row: 2, language: language, dark: dark).setFill()
             } else {
                 bottom.setFill()
             }
@@ -616,12 +611,12 @@ private enum KeyboardIconRenderer {
             // Trail spark (previous key, small + faded) then the live spark.
             if prevRow < 2 {
                 let c = sparkCenter(row: prevRow, col: prevCol, bounce: bounce)
-                color(hexes[prevRow], dark: dark, alpha: 0.4).setFill()
+                color(row: prevRow, language: language, dark: dark, alpha: 0.4).setFill()
                 NSBezierPath(ovalIn: NSRect(x: c.x - 0.6, y: c.y - 0.6, width: 1.2, height: 1.2)).fill()
             }
             if activeRow < 2 {
                 let c = sparkCenter(row: activeRow, col: activeCol, bounce: bounce)
-                color(hexes[activeRow], dark: dark).setFill()
+                color(row: activeRow, language: language, dark: dark).setFill()
                 NSBezierPath(ovalIn: NSRect(x: c.x - 0.95, y: c.y - 0.95, width: 1.9, height: 1.9)).fill()
             }
             return true

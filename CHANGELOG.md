@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Shared AccentPalette** — one AppKit palette for the colourful menu-bar keyboard and CandidatesPanel tone hints (MM flag yellow/green/red, EN blue/cyan/violet; light-bar ×0.82). Friendly / Professional / Brief map to rows 0 / 1 / 2; AI ✦ uses row 0; error `!` is systemRed; confirm `?` is systemOrange. Unselected hint ✦/tone use the accent; selected rows keep `selectedMenuItemTextColor` and show a 6pt accent pill. Foundation-only `AccentRole` / `ToneAccent` stay in Core for Linux tests.
 - **Pkg/install registration helper** — `tools/mboard-register.swift` compiles to `build/mboard-register` (Carbon / Core Foundation). `scripts/build-pkg.sh` ships the binary in the pkg; `postinstall` runs it as the console user, logs to `/tmp/mboard-install.log`, and no longer uses `swift -e` on end-user machines. Enable is still one-shot per id (never re-Enable already-enabled sources) then `TISSelect` Burmese.
 - **Install waits for Burmese mode** — after `open` of the installed app, `install.sh` / `install-latest.sh` poll ≤~10s until `TISCreateInputSourceList` finds `com.eimg.inputmethod.MBoard.Burmese` (clear timeout message if still missing).
 - **ModeNameVisible left to the user** — install scripts no longer force `ModeNameVisible=false`. Restored menu item **Show System Input Source Name** to toggle it (relaunches `TextInputMenuAgent`).
