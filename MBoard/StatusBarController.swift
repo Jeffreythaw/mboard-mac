@@ -191,12 +191,12 @@ final class StatusBarController: NSObject {
     }
 
     /// Select the *mode* for the current language — not the parent IM.
-    /// Parent `com.eimg.inputmethod.MBoard` is mode-enabled and `selectable=false`
+    /// Parent `com.jeffreythaw.inputmethod.MBoard` is mode-enabled and `selectable=false`
     /// (`TISSelect` → -50). Only `.Burmese` / `.English` can become CURRENT.
     func selectMBoardInputSource() {
         let modeID = currentLanguage == .english
-            ? "com.eimg.inputmethod.MBoard.English"
-            : "com.eimg.inputmethod.MBoard.Burmese"
+            ? "com.jeffreythaw.inputmethod.MBoard.English"
+            : "com.jeffreythaw.inputmethod.MBoard.Burmese"
         Self.selectInputSource(id: modeID)
     }
 
@@ -224,8 +224,8 @@ final class StatusBarController: NSObject {
         if currentKeyboardSourceID() != id,
            id.hasSuffix(".Burmese") || id.hasSuffix(".English") {
             let other = id.hasSuffix(".English")
-                ? "com.eimg.inputmethod.MBoard.Burmese"
-                : "com.eimg.inputmethod.MBoard.English"
+                ? "com.jeffreythaw.inputmethod.MBoard.Burmese"
+                : "com.jeffreythaw.inputmethod.MBoard.English"
             _ = tisSelect(id: other)
             _ = tisSelect(id: id)
         }

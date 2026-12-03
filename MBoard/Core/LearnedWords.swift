@@ -111,7 +111,7 @@ struct LearnedWords: Codable {
 // the next lookup. Persistence and ranking stay off the input thread.
 final class LearnedWordStore: @unchecked Sendable {
     static let shared = LearnedWordStore()
-    private static let queue = DispatchQueue(label: "com.eimg.mboard.learned-words")
+    private static let queue = DispatchQueue(label: "com.jeffreythaw.mboard.learned-words")
     private let defaults: UserDefaults
     private let file: URL
     private let legacyKey = "learnedCompletions.v1"

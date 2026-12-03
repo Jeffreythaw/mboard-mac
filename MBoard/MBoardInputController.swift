@@ -7,8 +7,8 @@ import InputMethodKit
 final class MBoardInputController: IMKInputController {
     private static let suggestionsPrefKey = "wordSuggestionsEnabled"
     /// Keys in Info.plist `ComponentInputModeDict` — drive the system Input menu M/E icons.
-    private static let burmeseModeID = "com.eimg.inputmethod.MBoard.Burmese"
-    private static let englishModeID = "com.eimg.inputmethod.MBoard.English"
+    private static let burmeseModeID = "com.jeffreythaw.inputmethod.MBoard.Burmese"
+    private static let englishModeID = "com.jeffreythaw.inputmethod.MBoard.English"
     private let notFoundRange = NSRange(location: NSNotFound, length: 0)
 
     private var activeLanguage: Language {
