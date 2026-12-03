@@ -9,6 +9,7 @@
   4. If previously installed via `.pkg`: `sudo pkgutil --forget com.eimg.inputmethod.MBoard.pkg`
   5. Remove the old MBoard entry in **System Settings → Keyboard → Input Sources**, then re-add the new MBoard (or run `install.sh` / the new `.pkg`)
   6. Refresh the menu agent: `killall TextInputMenuAgent`
+- **In-app updater note:** Users who update via the in-app updater must re-enable MBoard in **System Settings > Keyboard > Input Sources**, because the updater does not run `mboard-register`.
 
 ## 0.3.0
 
