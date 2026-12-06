@@ -34,5 +34,11 @@
   "rewritePromptVersion" : 2,
   "customMaskTerms" : [
 
-  ]
+  ],
+  "autoGrammarEnabled" : false,
+  "autoGrammarAllowedBundleIDs" : [
+
+  ],
+  "autoGrammarIdleMs" : 1200,
+  "autoGrammarMaxPerMinute" : 6
 }

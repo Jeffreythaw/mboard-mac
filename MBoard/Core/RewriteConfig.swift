@@ -33,6 +33,21 @@ struct RewriteConfig: Codable, Equatable {
     /// Missing JSON key → `[]`.
     var customMaskTerms: [String]
 
+    // MARK: Auto Grammar (opt-in; every default is "nothing is sent")
+
+    /// Master switch. Missing JSON key → `false`.
+    var autoGrammarEnabled: Bool
+    /// Apps where Auto Grammar may run. **Empty = no app** (stricter than Rewrite's allow-all).
+    /// `deniedBundleIDs` still wins. Missing JSON key → `[]`.
+    var autoGrammarAllowedBundleIDs: [String]
+    /// Idle delay after a sentence terminator before the sentence is read and sent.
+    var autoGrammarIdleMs: Int
+    /// Hard cap on Auto Grammar requests per rolling minute.
+    var autoGrammarMaxPerMinute: Int
+
+    static let defaultAutoGrammarIdleMs = 1200
+    static let defaultAutoGrammarMaxPerMinute = 6
+
     /// Verified macOS password-manager / Keychain / Passwords bundle IDs (local Info.plist
     /// or vendor/brew quit identifiers — not guessed).
     static let defaultDeniedBundleIDs: [String] = [
@@ -82,7 +97,11 @@ struct RewriteConfig: Codable, Equatable {
         burmeseRegister: nil,
         professionalRegister: .polite,
         rewritePromptVersion: RewritePrompt.version,
-        customMaskTerms: []
+        customMaskTerms: [],
+        autoGrammarEnabled: false,
+        autoGrammarAllowedBundleIDs: [],
+        autoGrammarIdleMs: defaultAutoGrammarIdleMs,
+        autoGrammarMaxPerMinute: defaultAutoGrammarMaxPerMinute
     )
 
     enum CodingKeys: String, CodingKey {
@@ -99,6 +118,10 @@ struct RewriteConfig: Codable, Equatable {
         case professionalRegister
         case rewritePromptVersion
         case customMaskTerms
+        case autoGrammarEnabled
+        case autoGrammarAllowedBundleIDs
+        case autoGrammarIdleMs
+        case autoGrammarMaxPerMinute
     }
 
     init(
@@ -114,7 +137,11 @@ struct RewriteConfig: Codable, Equatable {
         burmeseRegister: String?,
         professionalRegister: ProfessionalRegister,
         rewritePromptVersion: Int,
-        customMaskTerms: [String]
+        customMaskTerms: [String],
+        autoGrammarEnabled: Bool = false,
+        autoGrammarAllowedBundleIDs: [String] = [],
+        autoGrammarIdleMs: Int = RewriteConfig.defaultAutoGrammarIdleMs,
+        autoGrammarMaxPerMinute: Int = RewriteConfig.defaultAutoGrammarMaxPerMinute
     ) {
         self.rewriteHotkey = rewriteHotkey
         self.undoRewriteHotkey = undoRewriteHotkey
@@ -129,6 +156,10 @@ struct RewriteConfig: Codable, Equatable {
         self.professionalRegister = professionalRegister
         self.rewritePromptVersion = rewritePromptVersion
         self.customMaskTerms = customMaskTerms
+        self.autoGrammarEnabled = autoGrammarEnabled
+        self.autoGrammarAllowedBundleIDs = autoGrammarAllowedBundleIDs
+        self.autoGrammarIdleMs = autoGrammarIdleMs
+        self.autoGrammarMaxPerMinute = autoGrammarMaxPerMinute
     }
 
     init(from decoder: Decoder) throws {
@@ -157,6 +188,13 @@ struct RewriteConfig: Codable, Equatable {
         rewritePromptVersion = version > 0 ? version : RewritePrompt.version
         // Missing key → empty list (backward compatible with pre-customMaskTerms JSON).
         customMaskTerms = try c.decodeIfPresent([String].self, forKey: .customMaskTerms) ?? []
+        // Auto Grammar: every missing key falls back to the safe, nothing-sent default.
+        autoGrammarEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoGrammarEnabled) ?? false
+        autoGrammarAllowedBundleIDs = try c.decodeIfPresent([String].self, forKey: .autoGrammarAllowedBundleIDs) ?? []
+        let idle = try c.decodeIfPresent(Int.self, forKey: .autoGrammarIdleMs) ?? Self.defaultAutoGrammarIdleMs
+        autoGrammarIdleMs = min(10_000, max(400, idle))
+        let perMinute = try c.decodeIfPresent(Int.self, forKey: .autoGrammarMaxPerMinute) ?? Self.defaultAutoGrammarMaxPerMinute
+        autoGrammarMaxPerMinute = min(30, max(0, perMinute))
     }
 
     /// Denied always wins. Empty allowlist ⇒ every non-denied app. Non-empty ⇒ only listed
@@ -166,6 +204,13 @@ struct RewriteConfig: Codable, Equatable {
         if deniedBundleIDs.contains(bundleID) { return false }
         if allowedBundleIDs.isEmpty { return true }
         return allowedBundleIDs.contains(bundleID)
+    }
+
+    /// Auto Grammar: enabled, not denied, and explicitly listed. Empty allowlist ⇒ nowhere.
+    func isAutoGrammarAllowed(bundleID: String) -> Bool {
+        guard autoGrammarEnabled, !bundleID.isEmpty else { return false }
+        if deniedBundleIDs.contains(bundleID) { return false }
+        return autoGrammarAllowedBundleIDs.contains(bundleID)
     }
 
     func isBrowser(bundleID: String) -> Bool {
