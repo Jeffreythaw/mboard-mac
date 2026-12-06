@@ -300,6 +300,8 @@ final class RewriteController {
             maskedDraft: mask.masked,
             targetHint: hint,
             styleContext: styleContext,
+            register: cfg.professionalRegister,
+            promptVersion: cfg.rewritePromptVersion,
             maxTokens: cfg.maxTokens,
             timeout: cfg.requestTimeoutSeconds
         ) { [weak self] result in
@@ -334,8 +336,13 @@ final class RewriteController {
             }
 
             var rows: [Completion] = []
+            var rejectedBadResponse = false
             for (tone, text) in collapsed {
-                guard RewriteMasking.passesBidirectionalCheck(variant: text, sourceMasked: maskResult.masked) else {
+                guard RewriteMasking.isAcceptableVariant(text, sourceMasked: maskResult.masked) else {
+                    if RewriteMasking.looksLikeZawgyi(text)
+                        || RewriteMasking.exceedsRunawayLength(text, sourceMasked: maskResult.masked) {
+                        rejectedBadResponse = true
+                    }
                     continue
                 }
                 guard let unmasked = RewriteMasking.unmask(text, map: maskResult.map, targetEnglish: targetEnglish) else {
@@ -350,7 +357,10 @@ final class RewriteController {
                 StatusBarController.shared.setRewriteActivity(.failure)
                 self.restorePasteboard(self.pendingSavedClipboard)
                 self.pendingSavedClipboard = nil
-                present([.rewriteError("Rewrite failed — placeholders mismatch")], caret)
+                let msg = rejectedBadResponse
+                    ? "Rewrite failed — try again"
+                    : "Rewrite failed — placeholders mismatch"
+                present([.rewriteError(msg)], caret)
                 return
             }
 

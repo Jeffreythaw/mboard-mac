@@ -3,10 +3,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ./scripts/check-naming.sh
 B=MBoard
-CORE=($B/Core/AccentRole.swift $B/Core/RewriteActivity.swift $B/Core/KeyboardIconAnimation.swift $B/Core/AIKeyPool.swift $B/Core/BurmeseComposition.swift $B/Core/Completions.swift $B/Core/KeyboardLayout.swift $B/Core/LearnedWords.swift $B/Core/TextReplacements.swift $B/Core/ArithmeticSuggestion.swift $B/Core/RewriteMasking.swift $B/Core/RewriteSecretGuard.swift $B/Core/RewriteConfig.swift $B/Core/RewriteResponse.swift)
+CORE=($B/Core/AccentRole.swift $B/Core/RewriteActivity.swift $B/Core/KeyboardIconAnimation.swift $B/Core/AIKeyPool.swift $B/Core/BurmeseComposition.swift $B/Core/Completions.swift $B/Core/KeyboardLayout.swift $B/Core/LearnedWords.swift $B/Core/TextReplacements.swift $B/Core/ArithmeticSuggestion.swift $B/Core/RewriteMasking.swift $B/Core/RewriteSecretGuard.swift $B/Core/RewritePrompt.swift $B/Core/RewriteConfig.swift $B/Core/RewriteResponse.swift)
 mkdir -p build/tests
 # Foundation-only rewrite suite (runs on Linux CI agents without AppKit)
-swiftc $B/Core/AccentRole.swift $B/Core/RewriteActivity.swift $B/Core/KeyboardIconAnimation.swift $B/Core/AIKeyPool.swift $B/Core/RewriteMasking.swift $B/Core/RewriteSecretGuard.swift $B/Core/RewriteConfig.swift $B/Core/RewriteResponse.swift Tests/RewriteTests.swift -o build/tests/rewrite
+swiftc $B/Core/AccentRole.swift $B/Core/RewriteActivity.swift $B/Core/KeyboardIconAnimation.swift $B/Core/AIKeyPool.swift $B/Core/RewriteMasking.swift $B/Core/RewriteSecretGuard.swift $B/Core/RewritePrompt.swift $B/Core/RewriteConfig.swift $B/Core/RewriteResponse.swift Tests/RewriteTests.swift -o build/tests/rewrite
 ./build/tests/rewrite
 # Remaining suites need macOS frameworks (Carbon / AppKit) or Core types that pull KeyboardLayout/CGFloat
 if [[ "$(uname -s)" != "Darwin" ]]; then

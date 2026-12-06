@@ -149,16 +149,47 @@ enum RewriteMasking {
         return counts
     }
 
-    /// Bidirectional check: every source placeholder appears ≥ source count; no invented ids.
+    /// Bidirectional check: `{N#}`/`{T#}` must match source counts exactly; `{C#}` may appear ≥ source
+    /// count (custom terms can safely repeat). No invented ids.
     static func passesBidirectionalCheck(variant: String, sourceMasked: String) -> Bool {
         let sourceCounts = placeholderCounts(in: sourceMasked)
         let variantCounts = placeholderCounts(in: variant)
         for (id, need) in sourceCounts {
-            guard (variantCounts[id] ?? 0) >= need else { return false }
+            let got = variantCounts[id] ?? 0
+            if id.hasPrefix("C") {
+                guard got >= need else { return false }
+            } else {
+                // N# / T#: exact count — duplicates of amounts/times are real send errors.
+                guard got == need else { return false }
+            }
         }
         for id in variantCounts.keys where sourceCounts[id] == nil {
             return false
         }
+        return true
+    }
+
+    /// Zawgyi-looking Myanmar Extended-A/B scalars (U+1060…U+1097). Shan/Karen also trip this —
+    /// acceptable for MBoard's Burmese Unicode path.
+    static func looksLikeZawgyi(_ text: String) -> Bool {
+        for scalar in text.unicodeScalars {
+            let v = scalar.value
+            if v >= 0x1060 && v <= 0x1097 { return true }
+        }
+        return false
+    }
+
+    /// Reject runaway model output (> 3× source scalar count). Empty source never accepts non-empty.
+    static func exceedsRunawayLength(_ variant: String, sourceMasked: String) -> Bool {
+        let sourceCount = max(1, sourceMasked.unicodeScalars.count)
+        return variant.unicodeScalars.count > sourceCount * 3
+    }
+
+    /// Combined accept gate used before unmask/insert.
+    static func isAcceptableVariant(_ variant: String, sourceMasked: String) -> Bool {
+        guard passesBidirectionalCheck(variant: variant, sourceMasked: sourceMasked) else { return false }
+        guard !looksLikeZawgyi(variant) else { return false }
+        guard !exceedsRunawayLength(variant, sourceMasked: sourceMasked) else { return false }
         return true
     }
 

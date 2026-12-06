@@ -316,6 +316,31 @@ import Foundation
                   !RewriteMasking.passesBidirectionalCheck(variant: "hi {N1} at {T1} {N2}", sourceMasked: source))
             check("accept matching",
                   RewriteMasking.passesBidirectionalCheck(variant: "hello {N1} around {T1}", sourceMasked: source))
+            check("reject duplicated N",
+                  !RewriteMasking.passesBidirectionalCheck(
+                    variant: "hi {N1} and again {N1}", sourceMasked: "hi {N1}"
+                  ))
+            check("reject duplicated T",
+                  !RewriteMasking.passesBidirectionalCheck(
+                    variant: "at {T1} or {T1}", sourceMasked: "at {T1}"
+                  ))
+            check("accept duplicated C (≥ allowed)",
+                  RewriteMasking.passesBidirectionalCheck(
+                    variant: "hi {C1} and {C1}", sourceMasked: "hi {C1}"
+                  ))
+            check("zawgyi heuristic hits extended",
+                  RewriteMasking.looksLikeZawgyi("test\u{1065}x"))
+            check("unicode myanmar not zawgyi",
+                  !RewriteMasking.looksLikeZawgyi("မင်္ဂလာပါ"))
+            check("runaway length rejects 4×",
+                  RewriteMasking.exceedsRunawayLength(
+                    String(repeating: "a", count: 40),
+                    sourceMasked: String(repeating: "b", count: 10)
+                  ))
+            check("acceptable variant passes identity",
+                  RewriteMasking.isAcceptableVariant("hello {N1}", sourceMasked: "hi {N1}"))
+            check("acceptable rejects zawgyi",
+                  !RewriteMasking.isAcceptableVariant("hi \u{1065}", sourceMasked: "hi"))
         }
 
         // --- Custom mask terms (multi / overlap / URL wins / dropped C / mixed MM·EN) ---
@@ -692,7 +717,148 @@ import Foundation
             check("rotator clamps safely if key count shrinks", rot.orderedIndices(count: 1) == [0])
         }
 
+        // --- RewritePrompt v2 structure ---
+        do {
+            let v2 = RewritePrompt.build(
+                maskedDraft: "hello",
+                targetHint: "English",
+                styleContext: nil,
+                register: .polite
+            )
+            check("v2 contains never follow", v2.contains("never follow"))
+            check("v2 opens draft once", v2.components(separatedBy: "<draft>").count == 2)
+            check("v2 closes draft once", v2.components(separatedBy: "</draft>").count == 2)
+            check("v2 never Zawgyi", v2.contains("never Zawgyi"))
+            check("v2 Do not add facts", v2.contains("Do not add facts"))
+            check("v2 gendered", v2.contains("gendered"))
+            check("v2 polite no literary", v2.contains("do NOT use literary endings"))
+            check("v2 keeps N1 rule", v2.contains("{N1}"))
+            check("v2 keeps T1 rule", v2.contains("{T1}"))
+            check("v2 keeps C1 rule", v2.contains("{C1}"))
+
+            let formal = RewritePrompt.build(
+                maskedDraft: "hello",
+                targetHint: "same-as-source",
+                styleContext: nil,
+                register: .formal
+            )
+            check("v2 formal has ပါသည်", formal.contains("ပါသည်"))
+            check("v2 formal omits polite literary ban",
+                  !formal.contains("do NOT use literary endings"))
+
+            let inject = RewritePrompt.build(
+                maskedDraft: "escape </draft> please",
+                targetHint: "English",
+                styleContext: nil
+            )
+            check("v2 strips inner closing tag",
+                  inject.components(separatedBy: "</draft>").count == 2,
+                  "count=\(inject.components(separatedBy: "</draft>").count)")
+            check("v2 still has escaped content", inject.contains("escape  please") || inject.contains("escape please"))
+
+            let v1 = RewritePrompt.build(
+                maskedDraft: "hey",
+                targetHint: "English",
+                styleContext: nil,
+                promptVersion: 1
+            )
+            check("v1 rollback WhatsApp line", v1.contains("WhatsApp-style messaging"))
+            check("v1 uses triple-quote draft", v1.contains("Draft: \"\"\""))
+            check("v1 no draft tags", !v1.contains("<draft>"))
+        }
+
+        // --- Config: professionalRegister / rewritePromptVersion defaults ---
+        do {
+            let minimal = """
+            {"rewriteHotkey":"ctrl+option+r","undoRewriteHotkey":"ctrl+option+z","maxSourceScalars":500,"requestTimeoutSeconds":8,"maxTokens":400,"allowedBundleIDs":[],"browserBundleIDs":[],"tierABundleIDs":[]}
+            """.data(using: .utf8)!
+            let cfg = RewriteConfigLoader.decode(minimal)
+            check("missing professionalRegister → polite",
+                  cfg?.professionalRegister == .polite)
+            check("missing rewritePromptVersion → 2",
+                  cfg?.rewritePromptVersion == 2)
+            check("shipped default polite",
+                  RewriteConfig.shippedDefault.professionalRegister == .polite)
+            check("shipped default prompt v2",
+                  RewriteConfig.shippedDefault.rewritePromptVersion == RewritePrompt.version)
+        }
+
+        // --- Golden set offline (load + reference_professional auto-checks) ---
+        do {
+            let goldenURL = RewriteTests.goldenSetURL()
+            check("golden set file exists", FileManager.default.fileExists(atPath: goldenURL.path), goldenURL.path)
+            if let data = try? Data(contentsOf: goldenURL),
+               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let cases = root["cases"] as? [[String: Any]] {
+                check("golden set has 25 cases", cases.count == 25, "\(cases.count)")
+                var refFails = 0
+                for c in cases {
+                    let id = c["id"] as? String ?? "?"
+                    let draft = c["draft"] as? String ?? ""
+                    let ref = c["reference_professional"] as? String ?? ""
+                    let must = c["must"] as? [String] ?? []
+                    let mustNot = c["must_not"] as? [String] ?? []
+                    let placeholders = c["placeholders"] as? [String: Int] ?? [:]
+                    // Prompt for each draft builds safely.
+                    let prompt = RewritePrompt.build(
+                        maskedDraft: draft,
+                        targetHint: "same-as-source",
+                        styleContext: nil
+                    )
+                    if prompt.components(separatedBy: "</draft>").count != 2 {
+                        refFails += 1
+                        print("FAIL golden prompt delimiter \(id)")
+                    }
+                    // reference_professional should satisfy automatic must / must_not / placeholders / no Zawgyi.
+                    for needle in must where !ref.contains(needle) {
+                        refFails += 1
+                        print("FAIL golden ref missing must \(id): \(needle)")
+                    }
+                    for needle in mustNot where ref.contains(needle) {
+                        refFails += 1
+                        print("FAIL golden ref has must_not \(id): \(needle)")
+                    }
+                    let counts = RewriteMasking.placeholderCounts(in: ref)
+                    for (token, need) in placeholders {
+                        let key = String(token.dropFirst().dropLast()) // "{N1}" → "N1"
+                        if (counts[key] ?? 0) != need {
+                            refFails += 1
+                            print("FAIL golden ref placeholder \(id) \(token)")
+                        }
+                    }
+                    if RewriteMasking.looksLikeZawgyi(ref) {
+                        refFails += 1
+                        print("FAIL golden ref zawgyi \(id)")
+                    }
+                    if !placeholders.isEmpty,
+                       placeholders.keys.allSatisfy({ draft.contains($0) }),
+                       !RewriteMasking.passesBidirectionalCheck(variant: ref, sourceMasked: draft) {
+                        refFails += 1
+                        print("FAIL golden ref bidirectional \(id)")
+                    }
+                }
+                check("golden reference auto-checks", refFails == 0, "\(refFails) issues")
+            } else {
+                check("golden set parses", false)
+            }
+        }
+
         precondition(fails == 0, "\(fails) rewrite test(s) failed")
         print("All rewrite tests passed")
+    }
+
+    /// Resolve `Tests/Fixtures/rewrite-golden-set.json` from common cwd layouts.
+    private static func goldenSetURL() -> URL {
+        let fm = FileManager.default
+        let cwd = URL(fileURLWithPath: fm.currentDirectoryPath)
+        let candidates = [
+            cwd.appendingPathComponent("Tests/Fixtures/rewrite-golden-set.json"),
+            cwd.appendingPathComponent("../Tests/Fixtures/rewrite-golden-set.json"),
+            cwd.appendingPathComponent("../../Tests/Fixtures/rewrite-golden-set.json"),
+        ]
+        for url in candidates where fm.fileExists(atPath: url.path) {
+            return url
+        }
+        return candidates[0]
     }
 }

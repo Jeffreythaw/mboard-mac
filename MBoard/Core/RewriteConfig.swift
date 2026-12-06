@@ -22,6 +22,12 @@ struct RewriteConfig: Codable, Equatable {
     var tierABundleIDs: [String]
     /// Optional Burmese register hint (MVP-1 polish; stored here for forward compat).
     var burmeseRegister: String?
+    /// Professional-axis Burmese register: `polite` (ပါတယ်, default) or `formal` (ပါသည်).
+    /// Missing JSON key → `.polite`.
+    var professionalRegister: ProfessionalRegister
+    /// Prompt builder version: `2` = grammar-fix v2; `1` = legacy WhatsApp-style prompt (rollback).
+    /// Missing JSON key → `2`.
+    var rewritePromptVersion: Int
     /// Extra whole-term strings masked to reversible `{C#}` before the model sees the draft
     /// (names, workplaces, …). Case-insensitive; Unicode letter/digit boundaries (no `\b`).
     /// Missing JSON key → `[]`.
@@ -74,6 +80,8 @@ struct RewriteConfig: Codable, Equatable {
             "com.apple.Notes",
         ],
         burmeseRegister: nil,
+        professionalRegister: .polite,
+        rewritePromptVersion: RewritePrompt.version,
         customMaskTerms: []
     )
 
@@ -88,6 +96,8 @@ struct RewriteConfig: Codable, Equatable {
         case browserBundleIDs
         case tierABundleIDs
         case burmeseRegister
+        case professionalRegister
+        case rewritePromptVersion
         case customMaskTerms
     }
 
@@ -102,6 +112,8 @@ struct RewriteConfig: Codable, Equatable {
         browserBundleIDs: [String],
         tierABundleIDs: [String],
         burmeseRegister: String?,
+        professionalRegister: ProfessionalRegister,
+        rewritePromptVersion: Int,
         customMaskTerms: [String]
     ) {
         self.rewriteHotkey = rewriteHotkey
@@ -114,6 +126,8 @@ struct RewriteConfig: Codable, Equatable {
         self.browserBundleIDs = browserBundleIDs
         self.tierABundleIDs = tierABundleIDs
         self.burmeseRegister = burmeseRegister
+        self.professionalRegister = professionalRegister
+        self.rewritePromptVersion = rewritePromptVersion
         self.customMaskTerms = customMaskTerms
     }
 
@@ -131,6 +145,16 @@ struct RewriteConfig: Codable, Equatable {
         browserBundleIDs = try c.decode([String].self, forKey: .browserBundleIDs)
         tierABundleIDs = try c.decode([String].self, forKey: .tierABundleIDs)
         burmeseRegister = try c.decodeIfPresent(String.self, forKey: .burmeseRegister)
+        // Missing key → polite everyday chat register.
+        if let raw = try c.decodeIfPresent(String.self, forKey: .professionalRegister),
+           let parsed = ProfessionalRegister(rawValue: raw) {
+            professionalRegister = parsed
+        } else {
+            professionalRegister = .polite
+        }
+        // Missing / invalid → current prompt version.
+        let version = try c.decodeIfPresent(Int.self, forKey: .rewritePromptVersion) ?? RewritePrompt.version
+        rewritePromptVersion = version > 0 ? version : RewritePrompt.version
         // Missing key → empty list (backward compatible with pre-customMaskTerms JSON).
         customMaskTerms = try c.decodeIfPresent([String].self, forKey: .customMaskTerms) ?? []
     }

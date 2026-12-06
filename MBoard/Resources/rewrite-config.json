@@ -30,6 +30,8 @@
     "com.apple.Notes"
   ],
   "burmeseRegister" : null,
+  "professionalRegister" : "polite",
+  "rewritePromptVersion" : 2,
   "customMaskTerms" : [
 
   ]
