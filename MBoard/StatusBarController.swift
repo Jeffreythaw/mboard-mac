@@ -510,8 +510,20 @@ final class StatusBarController: NSObject {
         allowItem.isEnabled = AutoGrammarController.shared.isEnabled
             && AutoGrammarController.shared.canBeAllowed(bundleID: lastApp)
         allowItem.state = AutoGrammarController.shared.isAllowed(bundleID: lastApp) ? .on : .off
-        allowItem.toolTip = "When on, each sentence you finish in this app is sent to your AI provider for a grammar suggestion (Tab to accept)."
+        allowItem.toolTip = "When on, the sentence you are typing in this app is sent to your AI provider after a short pause and corrected."
         m.addItem(allowItem)
+
+        let undoGlyph = RewriteStore.shared.undoBinding().menuGlyph
+        let applyItem = NSMenuItem(
+            title: "    Fix Automatically (\(undoGlyph) to undo)",
+            action: #selector(handleToggleAutoGrammarApply),
+            keyEquivalent: ""
+        )
+        applyItem.target = self
+        applyItem.isEnabled = AutoGrammarController.shared.isEnabled
+        applyItem.state = AutoGrammarController.shared.applyMode == .auto ? .on : .off
+        applyItem.toolTip = "On: corrections replace your text after a pause. Off: a suggestion row appears and Tab applies it."
+        m.addItem(applyItem)
 
         let cfgItem = NSMenuItem(title: "Configure AI Key…", action: #selector(handleOpenAIConfig), keyEquivalent: "")
         cfgItem.target = self
@@ -620,6 +632,12 @@ final class StatusBarController: NSObject {
 
     @objc private func handleToggleAutoGrammar() {
         AutoGrammarController.shared.setEnabled(!AutoGrammarController.shared.isEnabled)
+        rebuildMenu()
+    }
+
+    @objc private func handleToggleAutoGrammarApply() {
+        let next: AutoGrammarApplyMode = AutoGrammarController.shared.applyMode == .auto ? .suggest : .auto
+        AutoGrammarController.shared.setApplyMode(next)
         rebuildMenu()
     }
 

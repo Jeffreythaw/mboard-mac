@@ -116,6 +116,16 @@ final class MBoardInputController: IMKInputController {
         // with the caret at its end), Esc dismisses, any other key dismisses and is processed
         // normally. Enter is NOT an accept key (it would send chat messages).
         let auto = AutoGrammarController.shared
+        // "Grammar fixed · ⌃⌥Z to undo" notice: any key closes it and is processed normally.
+        if auto.isShowingNotice {
+            auto.hideNotice()
+        }
+        // Undo the last automatic correction (default ⌃⌥Z) while its text is untouched.
+        if auto.canUndo, matchesUndoHotkey(flags: flags, keyCode: keyCode, event: event) {
+            auto.noteKeystroke()
+            auto.undo(client: client)
+            return true
+        }
         if auto.isShowingSuggestion {
             let plain = !flags.contains(.command) && !flags.contains(.control)
                 && !flags.contains(.option) && !flags.contains(.shift)
@@ -235,11 +245,43 @@ final class MBoardInputController: IMKInputController {
             RewriteController.shared.cancel()
         }
 
+        // Auto Grammar: restart the idle timer on every text-editing key.
+        if Self.isTextEditingKey(keyCode) {
+            scheduleAutoGrammar(for: client)
+        }
+
         if activeLanguage == .english {
             return handleEnglishKey(event: event, keyCode: keyCode, client: client)
         } else {
             return handleBurmeseKey(event: event, keyCode: keyCode, flags: flags, client: client)
         }
+    }
+
+    /// Keys that change text (not navigation / Return / Tab / Esc).
+    private static func isTextEditingKey(_ keyCode: Int) -> Bool {
+        switch keyCode {
+        case kVK_Return, kVK_ANSI_KeypadEnter, kVK_Tab, kVK_Escape,
+             kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow,
+             kVK_Home, kVK_End, kVK_PageUp, kVK_PageDown:
+            return false
+        default:
+            return true
+        }
+    }
+
+    private func matchesUndoHotkey(flags: NSEvent.ModifierFlags, keyCode: Int, event: NSEvent) -> Bool {
+        let binding = RewriteStore.shared.undoBinding()
+        var present = Set<String>()
+        if flags.contains(.control) { present.insert("control") }
+        if flags.contains(.option) { present.insert("option") }
+        if flags.contains(.shift) { present.insert("shift") }
+        if flags.contains(.command) { present.insert("command") }
+        let chars = (event.charactersIgnoringModifiers ?? "").lowercased()
+        let key: String
+        if keyCode == kVK_ANSI_Z { key = "z" }
+        else if chars.count == 1 { key = chars }
+        else { return false }
+        return binding.matches(flags: present, key: key)
     }
 
     // MARK: - English Mode
@@ -301,9 +343,6 @@ final class MBoardInputController: IMKInputController {
             // Host inserts the character after we return false; probe once `=` lands.
             if ch == "=" {
                 scheduleArithmeticCandidates(for: client)
-            }
-            if AutoGrammarSentence.isTerminator(String(ch)) {
-                scheduleAutoGrammar(for: client)
             }
         }
         return false
@@ -556,9 +595,6 @@ final class MBoardInputController: IMKInputController {
             client.insertText(str, replacementRange: notFoundRange)
             if str == "=" {
                 scheduleArithmeticCandidates(for: client)
-            }
-            if AutoGrammarSentence.isTerminator(str) {
-                scheduleAutoGrammar(for: client)
             }
             return true
         }
@@ -877,6 +913,10 @@ final class MBoardInputController: IMKInputController {
         AISuggester.shared.cancelPending()
         englishGeneration &+= 1
 
+        if completion.isAutoGrammarNotice {
+            AutoGrammarController.shared.hideNotice()
+            return
+        }
         // Auto Grammar row (click or Tab): verified replace or nothing — never a plain insert.
         if completion.isAutoGrammar {
             AutoGrammarController.shared.accept(client: client)
@@ -1064,14 +1104,30 @@ final class MBoardInputController: IMKInputController {
 
     // MARK: - Auto Grammar
 
-    /// After a sentence terminator: arm the idle trigger. All checks (opt-in, allowed app,
-    /// Secure Input, block reasons, rate limit) happen inside `AutoGrammarController`.
+    /// Restart Auto Grammar's idle timer. All checks (opt-in, allowed app, Secure Input,
+    /// block reasons, rate limit) happen inside `AutoGrammarController` when it fires.
     private func scheduleAutoGrammar(for client: IMKTextInput & NSObjectProtocol) {
-        AutoGrammarController.shared.sentenceTerminatorTyped(client: client) { [weak self, client] items in
-            guard let self else { return }
-            let caret = self.caretScreenRect(from: client, markedLength: 0)
-            CandidatesPanel.shared.show(items, near: caret)
-        }
+        AutoGrammarController.shared.textKeyTyped(
+            client: client,
+            prepare: { [weak self, client] in
+                // Commit composing Burmese and close word suggestions so the host text
+                // is exactly what the user sees before it is read.
+                guard let self else { return }
+                AISuggester.shared.cancelPending()
+                self.englishGeneration &+= 1
+                self.commitPending(to: client)
+                self.committedWordPrefix = ""
+                self.englishWord = ""
+                if !RewriteController.shared.isActive {
+                    CandidatesPanel.shared.hide()
+                }
+            },
+            present: { [weak self, client] items in
+                guard let self else { return }
+                let caret = self.caretScreenRect(from: client, markedLength: 0)
+                CandidatesPanel.shared.show(items, near: caret)
+            }
+        )
     }
 
     // MARK: - Arithmetic (upstream Core port)

@@ -98,8 +98,12 @@ enum RewritePrompt {
 
     static func buildAuto(
         maskedSentence: String,
-        register: ProfessionalRegister = .polite
+        register: ProfessionalRegister = .polite,
+        unfinished: Bool = false
     ) -> String {
+        let unfinishedRule = unfinished
+            ? "\n9. The text may be UNFINISHED: the person paused while typing. Do not complete it, do not add words after it, and do not add final punctuation. If what is there is already correct as far as it goes, return it unchanged with \"changed\":false."
+            : ""
         let safeDraft = maskedSentence
             .replacingOccurrences(of: "</draft>", with: "")
             .replacingOccurrences(of: "<draft>", with: "")
@@ -125,7 +129,7 @@ enum RewritePrompt {
         5. If the sentence is already correct and polite, return it unchanged with "changed":false.
         6. Do not introduce gendered pronouns or particles (ကျွန်တော်, ကျွန်မ, ခင်ဗျာ, ရှင်, ရှင့်) unless the sentence already uses them; if it does, stay consistent with them.
         7. Preserve placeholders like {N1}/{T1}/{C1} exactly, each exactly as many times as in the sentence; do not invent new placeholders. {N#} may be counts — keep the classifier after the placeholder.
-        8. "corrected" is the sentence only: no quotes, markdown, labels or explanations. Keep the sentence's final punctuation style.
+        8. "corrected" is the sentence only: no quotes, markdown, labels or explanations. Keep the sentence's final punctuation style.\(unfinishedRule)
 
         <draft>\(safeDraft)</draft>
         """

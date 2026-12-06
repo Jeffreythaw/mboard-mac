@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.5.2
+
+- **Auto Grammar fixes as you type (opt-in).** No sentence-ending punctuation needed: after you stop typing for `autoGrammarIdleMs` (now 2000 ms) in an allowed app, the sentence at the caret is checked. New `autoGrammarApply` (default `auto`): the correction replaces your text automatically and a short notice shows **⌃⌥Z to undo** (uses `undoRewriteHotkey`); `suggest` keeps the previous one-row + Tab behaviour. Menu: **Fix Automatically (⌃⌥Z to undo)**.
+- Unfinished text is never completed: the prompt is told the text may be unfinished, an added final `.`/`?`/`။` is removed, and auto-apply refuses results that drop more than 40% of the text. Composing Burmese is committed and word suggestions are closed just before the read. Text right after the caret on the same line (mid-text edit) is left alone. A sentence already checked (or produced by a correction / an undo) is not re-sent this session (hashes only).
+- Undo only when the corrected text is still untouched; otherwise nothing changes. New counters: `applied`, `undone`, `skipRecent`.
+- Menu shows "Claude", "Slack", "Word", "Thunderbird" instead of bundle-id fragments.
 ## 0.5.1
 
 - Version 0.5.0 was tagged from the previous `main` by mistake and contains no Auto Grammar code; 0.5.1 is the first release with Auto Grammar.

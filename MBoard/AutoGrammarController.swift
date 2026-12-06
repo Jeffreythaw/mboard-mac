@@ -3,10 +3,13 @@ import Carbon
 import Foundation
 import InputMethodKit
 
-/// Opt-in Auto Grammar: after a sentence terminator and an idle pause in an allowed app,
-/// send that ONE sentence (masked) to the configured AI and offer a single corrected row.
-/// Tab applies it only after the host text is re-read and still matches; anything else
-/// dismisses. Never inserts blind, never logs sentence text. See docs/auto-grammar-design.md.
+/// Opt-in Auto Grammar. In an allowed app, when the user pauses typing for
+/// `autoGrammarIdleMs` (default 2 s), MBoard reads the sentence the caret is at the end of
+/// (finished or not), sends it masked to the configured AI, and then either
+///   • `auto`    — replaces it in place (⌃⌥Z / undo hotkey restores the original), or
+///   • `suggest` — shows one row; Tab applies.
+/// Every replace re-reads the host first and requires the text to be unchanged with the
+/// caret at its end; otherwise nothing is inserted. Never logs sentence text.
 @MainActor
 final class AutoGrammarController {
     static let shared = AutoGrammarController()
@@ -14,6 +17,7 @@ final class AutoGrammarController {
     private struct Pending {
         let sentence: String
         let range: NSRange
+        let trailing: Int
         let corrected: String
         let bundleID: String
     }
@@ -21,9 +25,11 @@ final class AutoGrammarController {
     private var generation = AutoGrammarGeneration()
     private var limiter = AutoGrammarRateLimiter(maxPerMinute: RewriteConfig.defaultAutoGrammarMaxPerMinute)
     private var health = AutoGrammarAppHealth()
+    private var recent = AutoGrammarRecent()
     private var idleTask: Task<Void, Never>?
     private var requestTask: Task<Void, Never>?
     private var pending: Pending?
+    private var undoSlot: AutoGrammarUndoSlot?
     private var ownsActivityBadge = false
 
     /// Bundle id of the app MBoard last became active in (for the "Allow in <app>" menu item).
@@ -35,17 +41,25 @@ final class AutoGrammarController {
 
     var isEnabled: Bool { RewriteStore.shared.config.autoGrammarEnabled }
 
-    /// True while the candidate panel shows our single suggestion row.
+    /// True while the candidate panel shows our single suggestion row (suggest mode).
     var isShowingSuggestion: Bool {
         guard pending != nil, CandidatesPanel.shared.isShowing else { return false }
         return CandidatesPanel.shared.acceptTabCandidate()?.isAutoGrammar == true
     }
+
+    /// True while the panel shows our "fixed · ⌃⌥Z undo" notice (auto mode).
+    var isShowingNotice: Bool {
+        CandidatesPanel.shared.isShowing && CandidatesPanel.shared.acceptTabCandidate()?.isAutoGrammarNotice == true
+    }
+
+    var canUndo: Bool { undoSlot != nil }
 
     // MARK: - Events from the input controller
 
     /// Focus moved to a (possibly different) app: drop everything in flight.
     func noteFocus(bundleID: String) {
         cancelAll()
+        undoSlot = nil
         if bundleID != lastBundleID {
             lastBundleID = bundleID
             StatusBarController.shared.refreshMenu()
@@ -66,6 +80,7 @@ final class AutoGrammarController {
     func cancelAll() {
         noteKeystroke()
         dismiss(countAsDismissed: false)
+        hideNotice()
     }
 
     /// Hide our row (if it is the one showing) and forget the suggestion.
@@ -77,42 +92,39 @@ final class AutoGrammarController {
         if countAsDismissed { AutoGrammarCounters.increment(.dismissed) }
     }
 
-    /// Called right after a sentence terminator was typed (EN: before the host inserts it —
-    /// the idle delay covers that; MM: after MBoard inserted `။`).
-    func sentenceTerminatorTyped(
+    func hideNotice() {
+        if isShowingNotice { CandidatesPanel.shared.hide() }
+    }
+
+    /// Called after every text-editing keystroke (letters, digits, space, punctuation,
+    /// backspace). Restarts the idle timer; nothing is read or sent here.
+    /// `prepare` commits any marked (composing) Burmese text and closes word suggestions
+    /// right before the read, so the host holds exactly what the user sees.
+    func textKeyTyped(
         client: IMKTextInput & NSObjectProtocol,
+        prepare: @escaping () -> Void,
         present: @escaping ([Completion]) -> Void
     ) {
         let cfg = RewriteStore.shared.config
-        // Cheapest exits first; nothing is read here.
-        guard cfg.autoGrammarEnabled else {
-            AutoGrammarCounters.increment(.skipDisabled)
-            return
-        }
+        guard cfg.autoGrammarEnabled else { return }
         let bundleID = Self.frontmostBundleID()
-        guard cfg.isAutoGrammarAllowed(bundleID: bundleID), !health.isSuppressed(bundleID: bundleID) else {
-            AutoGrammarCounters.increment(.skipAppNotAllowed)
-            return
-        }
-        AutoGrammarCounters.increment(.armed)
+        guard cfg.isAutoGrammarAllowed(bundleID: bundleID), !health.isSuppressed(bundleID: bundleID) else { return }
 
         let token = generation.value
         let delay = UInt64(max(400, cfg.autoGrammarIdleMs)) * 1_000_000
         idleTask?.cancel()
-        // Hold the IMK client strongly for the short idle window: IMK may hand out a
-        // per-event proxy, and a weak reference can be gone by the time the timer fires.
+        // Hold the IMK client strongly for the idle window: IMK may hand out a per-event
+        // proxy, and a weak reference can be gone by the time the timer fires.
         idleTask = Task { @MainActor [weak self, client] in
             try? await Task.sleep(nanoseconds: delay)
-            guard let self else { return }
-            guard !Task.isCancelled, self.generation.isCurrent(token) else {
-                AutoGrammarCounters.increment(.staleIdle)
-                return
-            }
-            self.fire(client: client, bundleID: bundleID, token: token, present: present)
+            // A newer keystroke cancelled us: normal while typing, not counted.
+            guard let self, !Task.isCancelled, self.generation.isCurrent(token) else { return }
+            AutoGrammarCounters.increment(.armed)
+            self.fire(client: client, bundleID: bundleID, token: token, prepare: prepare, present: present)
         }
     }
 
-    // MARK: - Accept
+    // MARK: - Suggest mode: Tab
 
     /// Read-only: would Tab apply the suggestion right now?
     func canAcceptNow(client: IMKTextInput & NSObjectProtocol) -> Bool {
@@ -135,6 +147,32 @@ final class AutoGrammarController {
         client.insertText(p.corrected, replacementRange: range)
         AutoGrammarCounters.increment(.accepted)
         health.recordSuccess(bundleID: p.bundleID)
+        recent.insert(p.corrected)
+        return true
+    }
+
+    // MARK: - Auto mode: undo
+
+    /// Put the user's original sentence back if the corrected text is still untouched.
+    @discardableResult
+    func undo(client: IMKTextInput & NSObjectProtocol) -> Bool {
+        guard let slot = undoSlot else { return false }
+        undoSlot = nil
+        hideNotice()
+        let sel = client.selectedRange()
+        let host = client.attributedSubstring(from: slot.range)?.string
+        guard let range = slot.verifiedRange(
+            hostTextAtRange: host,
+            caretLocation: sel.location,
+            selectionLength: sel.length
+        ) else {
+            AutoGrammarCounters.increment(.abortedReplace)
+            return false
+        }
+        client.insertText(slot.original, replacementRange: range)
+        // Do not immediately "fix" the text the user just chose to keep.
+        recent.insert(slot.original)
+        AutoGrammarCounters.increment(.undone)
         return true
     }
 
@@ -165,17 +203,26 @@ final class AutoGrammarController {
         if !allowed { cancelAll() }
     }
 
+    var applyMode: AutoGrammarApplyMode { RewriteStore.shared.config.autoGrammarApply }
+
+    func setApplyMode(_ mode: AutoGrammarApplyMode) {
+        var cfg = RewriteStore.shared.config
+        cfg.autoGrammarApply = mode
+        RewriteStore.shared.save(cfg)
+        cancelAll()
+    }
+
     // MARK: - Internals
 
     private func fire(
         client: IMKTextInput & NSObjectProtocol,
         bundleID: String,
         token: UInt64,
+        prepare: @escaping () -> Void,
         present: @escaping ([Completion]) -> Void
     ) {
         AutoGrammarCounters.increment(.fired)
-        // Never compete with Rewrite or an open candidate list.
-        guard !RewriteController.shared.isActive, !CandidatesPanel.shared.isShowing else {
+        guard !RewriteController.shared.isActive else {
             AutoGrammarCounters.increment(.skipBusy)
             return
         }
@@ -193,10 +240,18 @@ final class AutoGrammarController {
             return
         }
 
-        // 2. Read only the text just before the caret (bounded window).
+        // 2. Commit composing text, close word suggestions, then read before the caret.
+        prepare()
         let sel = client.selectedRange()
         guard sel.location != NSNotFound, sel.length == 0, sel.location > 0 else {
             AutoGrammarCounters.increment(.abortedRead)
+            return
+        }
+        // Mid-text edit (more text right after the caret on the same line): leave it alone.
+        let docLen = Int(client.length())
+        if docLen > sel.location,
+           let after = client.attributedSubstring(from: NSRange(location: sel.location, length: 1))?.string,
+           let c = after.first, !c.isNewline {
             return
         }
         let windowLength = min(sel.location, max(64, cfg.maxSourceScalars * 2))
@@ -205,15 +260,20 @@ final class AutoGrammarController {
             from: NSRange(location: windowStart, length: windowLength)
         )?.string,
             (window as NSString).length == windowLength else {
-            // Host does not expose its text reliably: count toward per-app suppression.
             AutoGrammarCounters.increment(.abortedRead)
             health.recordAbort(bundleID: bundleID)
             return
         }
-        // Too short / not a finished sentence: normal, silent, not a host problem.
-        guard let extracted = AutoGrammarSentence.extractLast(from: window) else { return }
+        // Too short / nothing typed on this line: normal, silent.
+        guard let extracted = AutoGrammarSentence.extractCurrent(from: window) else { return }
         let sentence = extracted.text
         let range = NSRange(location: windowStart + extracted.utf16Offset, length: extracted.utf16Length)
+        let trailing = extracted.trailingUTF16
+
+        guard !recent.contains(sentence) else {
+            AutoGrammarCounters.increment(.skipRecent)
+            return
+        }
 
         // 3. Text checks (block reasons, Romanized) + rate limit.
         if case .skip(let skip) = AutoGrammarGate.evaluate(
@@ -233,13 +293,19 @@ final class AutoGrammarController {
             AutoGrammarCounters.increment(.skipRateLimited)
             return
         }
+        recent.insert(sentence)
 
-        // 4. Mask, send one request on our own task (AISuggester's live-completion task is separate).
+        // 4. Mask and send one request on our own task.
         let mask = RewriteMasking.mask(sentence, customTerms: cfg.customMaskTerms)
-        let prompt = RewritePrompt.buildAuto(maskedSentence: mask.masked, register: cfg.professionalRegister)
+        let prompt = RewritePrompt.buildAuto(
+            maskedSentence: mask.masked,
+            register: cfg.professionalRegister,
+            unfinished: extracted.unfinished
+        )
         let aiConfig = AISuggester.shared.loadConfig()
         let maxTokens = cfg.maxTokens
         let timeout = cfg.requestTimeoutSeconds
+        let mode = cfg.autoGrammarApply
 
         AutoGrammarCounters.increment(.sent)
         setActivityBadge()
@@ -275,29 +341,64 @@ final class AutoGrammarController {
                 return
             }
             guard AutoGrammarDecision.isAcceptable(corrected: result.corrected, masked: mask.masked),
-                  let restored = AutoGrammarSurface.restore(corrected: result.corrected, original: sentence, mask: mask) else {
+                  let restored0 = AutoGrammarSurface.restore(corrected: result.corrected, original: sentence, mask: mask) else {
                 AutoGrammarCounters.increment(.badResponse)
                 return
             }
+            let restored = extracted.unfinished
+                ? AutoGrammarDecision.keepTrailingPunctuation(original: sentence, corrected: restored0)
+                : restored0
             guard AutoGrammarDecision.shouldShow(original: sentence, corrected: restored, changed: true) else {
                 AutoGrammarCounters.increment(.noChange)
                 return
             }
-            // Caret must not have moved (mouse clicks produce no keystroke).
-            let now = client.selectedRange()
-            guard now.length == 0, now.location == range.location + range.length else {
-                AutoGrammarCounters.increment(.abortedRead)
-                return
-            }
-            guard !RewriteController.shared.isActive, !CandidatesPanel.shared.isShowing else {
-                AutoGrammarCounters.increment(.skipBusy)
-                return
-            }
+            let p = Pending(sentence: sentence, range: range, trailing: trailing, corrected: restored, bundleID: bundleID)
 
-            AutoGrammarCounters.increment(.shown)
-            self.pending = Pending(sentence: sentence, range: range, corrected: restored, bundleID: bundleID)
-            present([.autoGrammar(restored)])
+            switch mode {
+            case .auto:
+                guard AutoGrammarDecision.isSafeForAutoApply(original: sentence, corrected: restored) else {
+                    AutoGrammarCounters.increment(.badResponse)
+                    return
+                }
+                self.applyNow(p, client: client, present: present)
+            case .suggest:
+                // Caret must not have moved (mouse clicks produce no keystroke).
+                guard self.verifiedRange(for: p, client: client) != nil else {
+                    AutoGrammarCounters.increment(.abortedRead)
+                    return
+                }
+                guard !RewriteController.shared.isActive else {
+                    AutoGrammarCounters.increment(.skipBusy)
+                    return
+                }
+                AutoGrammarCounters.increment(.shown)
+                self.pending = p
+                present([.autoGrammar(restored)])
+            }
         }
+    }
+
+    /// Auto mode: replace now, keep an undo slot, show a short notice.
+    private func applyNow(
+        _ p: Pending,
+        client: IMKTextInput & NSObjectProtocol,
+        present: @escaping ([Completion]) -> Void
+    ) {
+        guard !RewriteController.shared.isActive, let range = verifiedRange(for: p, client: client) else {
+            AutoGrammarCounters.increment(.abortedReplace)
+            health.recordAbort(bundleID: p.bundleID)
+            return
+        }
+        // Keep the trailing space(s) the user typed after the sentence.
+        client.insertText(p.corrected, replacementRange: range)
+        let newRange = NSRange(location: range.location, length: (p.corrected as NSString).length)
+        undoSlot = AutoGrammarUndoSlot(original: p.sentence, corrected: p.corrected, range: newRange, bundleID: p.bundleID)
+        recent.insert(p.corrected)
+        health.recordSuccess(bundleID: p.bundleID)
+        AutoGrammarCounters.increment(.applied)
+        StatusBarController.shared.setRewriteActivity(.success)
+        let undoGlyph = RewriteStore.shared.undoBinding().menuGlyph
+        present([.autoGrammarNotice("Grammar fixed · \(undoGlyph) to undo")])
     }
 
     private func verifiedRange(for p: Pending, client: IMKTextInput & NSObjectProtocol) -> NSRange? {
@@ -308,7 +409,8 @@ final class AutoGrammarController {
             sentenceRange: p.range,
             caretLocation: sel.location,
             selectionLength: sel.length,
-            hostTextAtRange: host
+            hostTextAtRange: host,
+            trailingLength: p.trailing
         )
     }
 

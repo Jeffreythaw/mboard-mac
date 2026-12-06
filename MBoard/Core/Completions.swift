@@ -27,6 +27,8 @@ struct Completion: Equatable {
         case rewriteAction(String)
         /// Auto Grammar suggestion: replace the just-finished sentence after host re-verify.
         case autoGrammarInsert
+        /// Auto Grammar notice ("fixed · ⌃⌥Z undo"): display only, never inserts.
+        case autoGrammarNotice
     }
     var action = Action.append
 
@@ -65,6 +67,15 @@ struct Completion: Equatable {
 
     var isAutoGrammar: Bool {
         if case .autoGrammarInsert = action { return true }
+        return false
+    }
+
+    static func autoGrammarNotice(_ text: String) -> Completion {
+        Completion(title: text, suffix: "", isAI: true, toneLabel: "Grammar", action: .autoGrammarNotice)
+    }
+
+    var isAutoGrammarNotice: Bool {
+        if case .autoGrammarNotice = action { return true }
         return false
     }
 
@@ -120,7 +131,7 @@ struct Completion: Equatable {
         case .replace(let token):
             return result.matchesCaret(in: original, before: before.dropLast(token.left.count) + title,
                                        after: String(after.dropFirst(token.right.count)))
-        case .rewriteInsert, .rewriteAction, .autoGrammarInsert:
+        case .rewriteInsert, .rewriteAction, .autoGrammarInsert, .autoGrammarNotice:
             return false
         }
     }

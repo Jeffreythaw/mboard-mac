@@ -18,7 +18,8 @@ import Foundation
             let cfg = RewriteConfig.shippedDefault
             check("default autoGrammarEnabled == false", cfg.autoGrammarEnabled == false)
             check("default autoGrammarAllowedBundleIDs empty", cfg.autoGrammarAllowedBundleIDs.isEmpty)
-            check("default idle 1200ms", cfg.autoGrammarIdleMs == 1200)
+            check("default idle 2000ms", cfg.autoGrammarIdleMs == 2000)
+            check("default apply mode auto", cfg.autoGrammarApply == .auto)
             check("default 6/min", cfg.autoGrammarMaxPerMinute == 6)
             check("default: Notes not allowed", !cfg.isAutoGrammarAllowed(bundleID: "com.apple.Notes"))
 
@@ -26,6 +27,7 @@ import Foundation
             if let data = try? Data(contentsOf: bundled), let decoded = RewriteConfigLoader.decode(data) {
                 check("bundled json: autoGrammarEnabled false", decoded.autoGrammarEnabled == false)
                 check("bundled json: allowlist empty", decoded.autoGrammarAllowedBundleIDs.isEmpty)
+                check("bundled json: apply auto", decoded.autoGrammarApply == .auto)
             } else {
                 check("bundled rewrite-config.json decodes", false, bundled.path)
             }
@@ -102,6 +104,47 @@ import Foundation
             check("romanized: Myanmar script never", !AutoGrammarSentence.looksRomanizedBurmese("ဖိုင်ပို့ပေးပါ lar nai."))
             check("terminator check ။", AutoGrammarSentence.isTerminator("။"))
             check("terminator check comma no", !AutoGrammarSentence.isTerminator("၊"))
+        }
+
+        // --- Idle extraction (unfinished sentences) ---
+        do {
+            let u = AutoGrammarSentence.extractCurrent(from: "Hello team. i has send the file yesterday")
+            check("idle: unfinished sentence", u?.text == "i has send the file yesterday", u?.text ?? "nil")
+            check("idle: unfinished flag", u?.unfinished == true)
+            check("idle: offset", u?.utf16Offset == 12, "\(String(describing: u?.utf16Offset))")
+            let t = AutoGrammarSentence.extractCurrent(from: "i has send the file yesterday ")
+            check("idle: trailing space kept out", t?.text == "i has send the file yesterday" && t?.trailingUTF16 == 1)
+            let f = AutoGrammarSentence.extractCurrent(from: "i has send the file yesterday. ")
+            check("idle: finished + space", f?.text == "i has send the file yesterday." && f?.unfinished == false && f?.trailingUTF16 == 1)
+            check("idle: too short unfinished", AutoGrammarSentence.extractCurrent(from: "ok sure") == nil)
+            check("idle: empty line after newline", AutoGrammarSentence.extractCurrent(from: "Done.\n") == nil)
+            let mm = AutoGrammarSentence.extractCurrent(from: "ပထမစာ။ ဖိုင်ပို့ပေးပါဦး မရောက်သေးဘူး")
+            check("idle: Myanmar unfinished", mm?.text == "ဖိုင်ပို့ပေးပါဦး မရောက်သေးဘူး" && mm?.unfinished == true, mm?.text ?? "nil")
+        }
+
+        // --- Auto-apply helpers ---
+        do {
+            check("no added final period", AutoGrammarDecision.keepTrailingPunctuation(original: "i has send it", corrected: "I have sent it.") == "I have sent it")
+            check("finished keeps punctuation", AutoGrammarDecision.keepTrailingPunctuation(original: "i has send it.", corrected: "I have sent it.") == "I have sent it.")
+            check("safe: similar length", AutoGrammarDecision.isSafeForAutoApply(original: "i has send the file yesterday", corrected: "I sent the file yesterday"))
+            check("unsafe: big drop", !AutoGrammarDecision.isSafeForAutoApply(original: "i has send the file to the client yesterday afternoon", corrected: "Sent."))
+            var r = AutoGrammarRecent(capacity: 2)
+            r.insert("a b c"); r.insert("d e f"); r.insert("g h i")
+            check("recent: capacity", !r.contains("a b c") && r.contains("g h i"))
+            check("recent: whitespace-insensitive", r.contains("g  h i"))
+            let slot = AutoGrammarUndoSlot(original: "i has send it", corrected: "I have sent it", range: NSRange(location: 5, length: 14), bundleID: "x")
+            check("undo ok", slot.verifiedRange(hostTextAtRange: "I have sent it", caretLocation: 19, selectionLength: 0) == NSRange(location: 5, length: 14))
+            check("undo refused: edited", slot.verifiedRange(hostTextAtRange: "I have sent it!", caretLocation: 19, selectionLength: 0) == nil)
+            check("undo refused: caret before", slot.verifiedRange(hostTextAtRange: "I have sent it", caretLocation: 10, selectionLength: 0) == nil)
+            check("replace with trailing space", AutoGrammarReplace.verifiedRange(sentence: "abc def", sentenceRange: NSRange(location: 0, length: 7), caretLocation: 8, selectionLength: 0, hostTextAtRange: "abc def", trailingLength: 1) != nil)
+            let json = """
+            {"rewriteHotkey":"a","undoRewriteHotkey":"b","maxSourceScalars":500,"requestTimeoutSeconds":8,
+             "maxTokens":400,"allowedBundleIDs":[],"browserBundleIDs":[],"tierABundleIDs":[],"autoGrammarApply":"suggest"}
+            """
+            check("decode apply=suggest", RewriteConfigLoader.decode(Data(json.utf8))?.autoGrammarApply == .suggest)
+            let p = RewritePrompt.buildAuto(maskedSentence: "i has send", unfinished: true)
+            check("prompt: unfinished rule", p.contains("UNFINISHED") && p.contains("do not add final punctuation"))
+            check("prompt: finished has no unfinished rule", !RewritePrompt.buildAuto(maskedSentence: "x.").contains("UNFINISHED"))
         }
 
         // --- Gate order ---

@@ -1,5 +1,12 @@
 import Foundation
 
+enum AutoGrammarApplyMode: String, Codable, Equatable {
+    /// Replace the sentence automatically; ⌃⌥Z (undo hotkey) restores the original.
+    case auto
+    /// Show one row; Tab applies.
+    case suggest
+}
+
 /// Power settings for AI Rewrite — shipped defaults live in `rewrite-config.json` (not a UI dashboard).
 struct RewriteConfig: Codable, Equatable {
     var rewriteHotkey: String
@@ -44,8 +51,10 @@ struct RewriteConfig: Codable, Equatable {
     var autoGrammarIdleMs: Int
     /// Hard cap on Auto Grammar requests per rolling minute.
     var autoGrammarMaxPerMinute: Int
+    /// `auto` = replace automatically (⌃⌥Z undoes), `suggest` = one row, Tab applies.
+    var autoGrammarApply: AutoGrammarApplyMode
 
-    static let defaultAutoGrammarIdleMs = 1200
+    static let defaultAutoGrammarIdleMs = 2000
     static let defaultAutoGrammarMaxPerMinute = 6
 
     /// Verified macOS password-manager / Keychain / Passwords bundle IDs (local Info.plist
@@ -101,7 +110,8 @@ struct RewriteConfig: Codable, Equatable {
         autoGrammarEnabled: false,
         autoGrammarAllowedBundleIDs: [],
         autoGrammarIdleMs: defaultAutoGrammarIdleMs,
-        autoGrammarMaxPerMinute: defaultAutoGrammarMaxPerMinute
+        autoGrammarMaxPerMinute: defaultAutoGrammarMaxPerMinute,
+        autoGrammarApply: .auto
     )
 
     enum CodingKeys: String, CodingKey {
@@ -122,6 +132,7 @@ struct RewriteConfig: Codable, Equatable {
         case autoGrammarAllowedBundleIDs
         case autoGrammarIdleMs
         case autoGrammarMaxPerMinute
+        case autoGrammarApply
     }
 
     init(
@@ -141,7 +152,8 @@ struct RewriteConfig: Codable, Equatable {
         autoGrammarEnabled: Bool = false,
         autoGrammarAllowedBundleIDs: [String] = [],
         autoGrammarIdleMs: Int = RewriteConfig.defaultAutoGrammarIdleMs,
-        autoGrammarMaxPerMinute: Int = RewriteConfig.defaultAutoGrammarMaxPerMinute
+        autoGrammarMaxPerMinute: Int = RewriteConfig.defaultAutoGrammarMaxPerMinute,
+        autoGrammarApply: AutoGrammarApplyMode = .auto
     ) {
         self.rewriteHotkey = rewriteHotkey
         self.undoRewriteHotkey = undoRewriteHotkey
@@ -160,6 +172,7 @@ struct RewriteConfig: Codable, Equatable {
         self.autoGrammarAllowedBundleIDs = autoGrammarAllowedBundleIDs
         self.autoGrammarIdleMs = autoGrammarIdleMs
         self.autoGrammarMaxPerMinute = autoGrammarMaxPerMinute
+        self.autoGrammarApply = autoGrammarApply
     }
 
     init(from decoder: Decoder) throws {
@@ -195,6 +208,12 @@ struct RewriteConfig: Codable, Equatable {
         autoGrammarIdleMs = min(10_000, max(400, idle))
         let perMinute = try c.decodeIfPresent(Int.self, forKey: .autoGrammarMaxPerMinute) ?? Self.defaultAutoGrammarMaxPerMinute
         autoGrammarMaxPerMinute = min(30, max(0, perMinute))
+        if let raw = try c.decodeIfPresent(String.self, forKey: .autoGrammarApply),
+           let mode = AutoGrammarApplyMode(rawValue: raw) {
+            autoGrammarApply = mode
+        } else {
+            autoGrammarApply = .auto
+        }
     }
 
     /// Denied always wins. Empty allowlist ⇒ every non-denied app. Non-empty ⇒ only listed
@@ -247,6 +266,10 @@ enum RewriteAppNaming {
         case "com.operasoftware.Opera": return "Opera"
         case "com.apple.mail": return "Mail"
         case "com.apple.TextEdit": return "TextEdit"
+        case "com.anthropic.claudefordesktop": return "Claude"
+        case "com.tinyspeck.slackmacgap": return "Slack"
+        case "com.microsoft.Word": return "Word"
+        case "org.mozilla.thunderbird": return "Thunderbird"
         case "com.apple.keychainaccess": return "Keychain Access"
         case "com.apple.Passwords": return "Passwords"
         case "com.1password.1password": return "1Password"

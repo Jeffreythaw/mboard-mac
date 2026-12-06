@@ -30,7 +30,53 @@ enum AutoGrammarSentence {
         let text: String
         /// UTF-16 offset of `text` inside the window it was extracted from.
         let utf16Offset: Int
+        /// UTF-16 length of whitespace between the sentence and the caret (not replaced).
+        var trailingUTF16: Int = 0
+        /// True when the text has no sentence terminator yet (user paused mid-sentence).
+        var unfinished: Bool = false
         var utf16Length: Int { (text as NSString).length }
+    }
+
+    /// An unfinished sentence needs more substance before it is worth a request.
+    static let minLettersUnfinished = 8
+
+    /// The sentence the caret sits at the end of, finished or not (idle trigger).
+    /// Trailing spaces before the caret are allowed and kept out of the replaced text.
+    /// Returns nil for text that is too short, or when the window is empty.
+    static func extractCurrent(from window: String) -> Extracted? {
+        if let finished = extractLast(from: window) { return finished }
+        let chars = Array(window)
+        var end = chars.count
+        while end > 0, chars[end - 1] == " " || chars[end - 1] == "\u{00A0}" { end -= 1 }
+        guard end > 0, !chars[end - 1].isNewline else { return nil }
+        let trailing = String(chars[end..<chars.count])
+        if let finished = extractLast(from: String(chars[0..<end])) {
+            var e = finished
+            e.trailingUTF16 = (trailing as NSString).length
+            return e
+        }
+        var start = 0
+        var j = end - 1
+        while j >= 0 {
+            let c = chars[j]
+            if c.isNewline { start = j + 1; break }
+            if terminators.contains(c) {
+                let next = j + 1 < chars.count ? chars[j + 1] : " "
+                if c == "။" || next.isWhitespace || closers.contains(next) { start = j + 1; break }
+            }
+            j -= 1
+        }
+        while start < end, chars[start].isWhitespace || closers.contains(chars[start]) { start += 1 }
+        guard start < end else { return nil }
+        let text = String(chars[start..<end])
+        guard text.filter({ $0.isLetter }).count >= minLettersUnfinished else { return nil }
+        let prefix = String(chars[0..<start])
+        return Extracted(
+            text: text,
+            utf16Offset: (prefix as NSString).length,
+            trailingUTF16: (trailing as NSString).length,
+            unfinished: true
+        )
     }
 
     /// Last complete sentence at the end of `window` (text immediately before the caret).
@@ -232,6 +278,24 @@ enum AutoGrammarResponseParser {
 // MARK: - Decide, restore, replace
 
 enum AutoGrammarDecision {
+    /// If the user's text had no final terminator, do not let the model add one
+    /// (the user may still be typing the sentence).
+    static func keepTrailingPunctuation(original: String, corrected: String) -> String {
+        let o = original.trimmingCharacters(in: .whitespaces)
+        guard let lastO = o.last, !AutoGrammarSentence.terminators.contains(lastO) else { return corrected }
+        var c = corrected
+        while let last = c.last, AutoGrammarSentence.terminators.contains(last) { c.removeLast() }
+        return c.isEmpty ? corrected : c
+    }
+
+    /// Auto-apply is silent, so be stricter: refuse results that drop a lot of text.
+    static func isSafeForAutoApply(original: String, corrected: String) -> Bool {
+        let o = original.unicodeScalars.count
+        let c = corrected.unicodeScalars.count
+        guard o > 0 else { return false }
+        return Double(c) >= Double(o) * 0.6
+    }
+
     /// Whitespace-only normalisation: punctuation and particle fixes ARE changes here.
     static func normalizeWhitespace(_ s: String) -> String {
         s.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
@@ -344,14 +408,54 @@ enum AutoGrammarReplace {
         sentenceRange: NSRange,
         caretLocation: Int,
         selectionLength: Int,
-        hostTextAtRange: String?
+        hostTextAtRange: String?,
+        trailingLength: Int = 0
     ) -> NSRange? {
         guard sentenceRange.location != NSNotFound, sentenceRange.length > 0 else { return nil }
         guard caretLocation != NSNotFound, selectionLength == 0 else { return nil }
-        guard caretLocation == sentenceRange.location + sentenceRange.length else { return nil }
+        guard caretLocation == sentenceRange.location + sentenceRange.length + trailingLength else { return nil }
         guard let hostTextAtRange, hostTextAtRange == sentence else { return nil }
         guard (sentence as NSString).length == sentenceRange.length else { return nil }
         return sentenceRange
+    }
+}
+
+// MARK: - Recent sentences (session only, hashes)
+
+/// Avoid re-sending a sentence that was just checked (or just produced by a correction).
+/// Stores hash values only, never text; cleared when MBoard quits.
+struct AutoGrammarRecent {
+    var capacity = 64
+    private(set) var hashes: [Int] = []
+
+    private static func key(_ s: String) -> Int {
+        AutoGrammarDecision.normalizeWhitespace(s).hashValue
+    }
+
+    func contains(_ s: String) -> Bool { hashes.contains(Self.key(s)) }
+
+    mutating func insert(_ s: String) {
+        let k = Self.key(s)
+        hashes.removeAll { $0 == k }
+        hashes.append(k)
+        if hashes.count > capacity { hashes.removeFirst(hashes.count - capacity) }
+    }
+}
+
+/// What ⌃⌥Z needs to put the user's own text back after an auto-apply.
+struct AutoGrammarUndoSlot: Equatable {
+    let original: String
+    let corrected: String
+    /// Range the corrected text occupies in the host right after the replace.
+    let range: NSRange
+    let bundleID: String
+
+    /// Undo only when the corrected text is still there, untouched, and nothing is selected.
+    func verifiedRange(hostTextAtRange: String?, caretLocation: Int, selectionLength: Int) -> NSRange? {
+        guard range.location != NSNotFound, caretLocation != NSNotFound, selectionLength == 0 else { return nil }
+        guard caretLocation >= range.location + range.length else { return nil }
+        guard let hostTextAtRange, hostTextAtRange == corrected else { return nil }
+        return range
     }
 }
 
@@ -398,6 +502,9 @@ enum AutoGrammarCounters {
         case shown            // suggestion row presented
         case skipDisabled, skipSecureInput, skipAppNotAllowed, skipAiNotReady
         case skipBlocked, skipRomanized, skipRateLimited, skipBusy
+        case skipRecent       // same sentence already checked this session
+        case applied          // auto mode replaced the sentence
+        case undone           // ⌃⌥Z restored the original
     }
 
     static func skipKey(_ skip: AutoGrammarGate.Skip) -> Key {

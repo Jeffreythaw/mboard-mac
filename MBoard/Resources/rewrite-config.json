@@ -39,6 +39,7 @@
   "autoGrammarAllowedBundleIDs" : [
 
   ],
-  "autoGrammarIdleMs" : 1200,
-  "autoGrammarMaxPerMinute" : 6
+  "autoGrammarIdleMs" : 2000,
+  "autoGrammarMaxPerMinute" : 6,
+  "autoGrammarApply" : "auto"
 }
