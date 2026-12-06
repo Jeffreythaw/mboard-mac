@@ -413,6 +413,12 @@ final class StatusBarController: NSObject {
         }
     }
 
+    /// Rebuild the status menu (e.g. after the focused app changes, for Auto Grammar's
+    /// "Allow in <app>" item).
+    func refreshMenu() {
+        rebuildMenu()
+    }
+
     private func rebuildMenu() {
         let m = NSMenu(title: "")
 
@@ -488,6 +494,30 @@ final class StatusBarController: NSObject {
         )
         resetRewriteItem.target = self
         m.addItem(resetRewriteItem)
+
+        // Auto Grammar (opt-in, per app). Off by default; an empty app list sends nothing.
+        let autoItem = NSMenuItem(
+            title: "Auto Grammar (opt-in)",
+            action: #selector(handleToggleAutoGrammar),
+            keyEquivalent: ""
+        )
+        autoItem.target = self
+        autoItem.state = AutoGrammarController.shared.isEnabled ? .on : .off
+        m.addItem(autoItem)
+
+        let lastApp = AutoGrammarController.shared.lastBundleID
+        let appName = lastApp.isEmpty ? "this app" : RewriteAppNaming.shortAppName(lastApp)
+        let allowItem = NSMenuItem(
+            title: "    Allow Auto Grammar in \(appName)",
+            action: #selector(handleToggleAutoGrammarApp),
+            keyEquivalent: ""
+        )
+        allowItem.target = self
+        allowItem.isEnabled = AutoGrammarController.shared.isEnabled
+            && AutoGrammarController.shared.canBeAllowed(bundleID: lastApp)
+        allowItem.state = AutoGrammarController.shared.isAllowed(bundleID: lastApp) ? .on : .off
+        allowItem.toolTip = "When on, each sentence you finish in this app is sent to your AI provider for a grammar suggestion (Tab to accept)."
+        m.addItem(allowItem)
 
         let cfgItem = NSMenuItem(title: "Configure AI Key…", action: #selector(handleOpenAIConfig), keyEquivalent: "")
         cfgItem.target = self
@@ -592,6 +622,17 @@ final class StatusBarController: NSObject {
             return
         }
         onRewrite?()
+    }
+
+    @objc private func handleToggleAutoGrammar() {
+        AutoGrammarController.shared.setEnabled(!AutoGrammarController.shared.isEnabled)
+        rebuildMenu()
+    }
+
+    @objc private func handleToggleAutoGrammarApp() {
+        let app = AutoGrammarController.shared.lastBundleID
+        AutoGrammarController.shared.setAllowed(!AutoGrammarController.shared.isAllowed(bundleID: app), bundleID: app)
+        rebuildMenu()
     }
 
     @objc private func handleResetRewritePermissions() {

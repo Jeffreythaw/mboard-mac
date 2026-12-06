@@ -47,6 +47,9 @@ final class MBoardInputController: IMKInputController {
         lastClient = inputClient
         // Focus change invalidates any in-flight rewrite / pending undo slot (MVP-0 cancels).
         RewriteController.shared.cancel()
+        AutoGrammarController.shared.noteFocus(
+            bundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+        )
         refreshLearnedWords()
         bindCandidateClick()
         bindStatusBar()
@@ -69,6 +72,7 @@ final class MBoardInputController: IMKInputController {
     override func deactivateServer(_ sender: Any!) {
         AISuggester.shared.cancelPending()
         RewriteController.shared.cancel()
+        AutoGrammarController.shared.cancelAll()
         if let client = (sender as? (IMKTextInput & NSObjectProtocol)) ?? lastClient {
             commitPending(to: client)
         }
@@ -107,6 +111,32 @@ final class MBoardInputController: IMKInputController {
 
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let keyCode = Int(event.keyCode)
+
+        // Auto Grammar row: Tab accepts (only if the host still shows the original sentence
+        // with the caret at its end), Esc dismisses, any other key dismisses and is processed
+        // normally. Enter is NOT an accept key (it would send chat messages).
+        let auto = AutoGrammarController.shared
+        if auto.isShowingSuggestion {
+            let plain = !flags.contains(.command) && !flags.contains(.control)
+                && !flags.contains(.option) && !flags.contains(.shift)
+            if keyCode == kVK_Tab && plain {
+                if auto.canAcceptNow(client: client) {
+                    auto.noteKeystroke()
+                    auto.accept(client: client)
+                    return true
+                }
+                auto.dismiss()
+                // Fall through: Tab reaches the host untouched.
+            } else if keyCode == kVK_Escape {
+                auto.noteKeystroke()
+                auto.dismiss()
+                return true
+            } else {
+                auto.dismiss()
+            }
+        }
+        // Any keystroke makes a pending idle timer / in-flight request stale.
+        auto.noteKeystroke()
 
         // AI Rewrite hotkey (default ⌃⌥R) — intercept before generic modifier pass-through.
         if matchesRewriteHotkey(flags: flags, keyCode: keyCode, event: event) {
@@ -271,6 +301,9 @@ final class MBoardInputController: IMKInputController {
             // Host inserts the character after we return false; probe once `=` lands.
             if ch == "=" {
                 scheduleArithmeticCandidates(for: client)
+            }
+            if AutoGrammarSentence.isTerminator(String(ch)) {
+                scheduleAutoGrammar(for: client)
             }
         }
         return false
@@ -524,6 +557,9 @@ final class MBoardInputController: IMKInputController {
             if str == "=" {
                 scheduleArithmeticCandidates(for: client)
             }
+            if AutoGrammarSentence.isTerminator(str) {
+                scheduleAutoGrammar(for: client)
+            }
             return true
         }
     }
@@ -701,6 +737,7 @@ final class MBoardInputController: IMKInputController {
         }
         AISuggester.shared.cancelPending()
         RewriteController.shared.cancel()
+        AutoGrammarController.shared.cancelAll()
         if let client = client ?? lastClient {
             commitPending(to: client)
         }
@@ -839,6 +876,12 @@ final class MBoardInputController: IMKInputController {
     private func applyCompletion(_ completion: Completion, to client: IMKTextInput & NSObjectProtocol) {
         AISuggester.shared.cancelPending()
         englishGeneration &+= 1
+
+        // Auto Grammar row (click or Tab): verified replace or nothing — never a plain insert.
+        if completion.isAutoGrammar {
+            AutoGrammarController.shared.accept(client: client)
+            return
+        }
 
         if completion.isArithmetic {
             applyArithmeticCompletion(completion, to: client)
@@ -1017,6 +1060,18 @@ final class MBoardInputController: IMKInputController {
             learnedEnglish: learnedEnglish,
             bigrams: SmartSuggester.shared.currentBigramsSnapshot()
         )
+    }
+
+    // MARK: - Auto Grammar
+
+    /// After a sentence terminator: arm the idle trigger. All checks (opt-in, allowed app,
+    /// Secure Input, block reasons, rate limit) happen inside `AutoGrammarController`.
+    private func scheduleAutoGrammar(for client: IMKTextInput & NSObjectProtocol) {
+        AutoGrammarController.shared.sentenceTerminatorTyped(client: client) { [weak self, weak client] items in
+            guard let self, let client else { return }
+            let caret = self.caretScreenRect(from: client, markedLength: 0)
+            CandidatesPanel.shared.show(items, near: caret)
+        }
     }
 
     // MARK: - Arithmetic (upstream Core port)

@@ -1,0 +1,305 @@
+import AppKit
+import Carbon
+import Foundation
+import InputMethodKit
+
+/// Opt-in Auto Grammar: after a sentence terminator and an idle pause in an allowed app,
+/// send that ONE sentence (masked) to the configured AI and offer a single corrected row.
+/// Tab applies it only after the host text is re-read and still matches; anything else
+/// dismisses. Never inserts blind, never logs sentence text. See docs/auto-grammar-design.md.
+@MainActor
+final class AutoGrammarController {
+    static let shared = AutoGrammarController()
+
+    private struct Pending {
+        let sentence: String
+        let range: NSRange
+        let corrected: String
+        let bundleID: String
+    }
+
+    private var generation = AutoGrammarGeneration()
+    private var limiter = AutoGrammarRateLimiter(maxPerMinute: RewriteConfig.defaultAutoGrammarMaxPerMinute)
+    private var health = AutoGrammarAppHealth()
+    private var idleTask: Task<Void, Never>?
+    private var requestTask: Task<Void, Never>?
+    private var pending: Pending?
+    private var ownsActivityBadge = false
+
+    /// Bundle id of the app MBoard last became active in (for the "Allow in <app>" menu item).
+    private(set) var lastBundleID = ""
+
+    private init() {}
+
+    // MARK: - State
+
+    var isEnabled: Bool { RewriteStore.shared.config.autoGrammarEnabled }
+
+    /// True while the candidate panel shows our single suggestion row.
+    var isShowingSuggestion: Bool {
+        guard pending != nil, CandidatesPanel.shared.isShowing else { return false }
+        return CandidatesPanel.shared.acceptTabCandidate()?.isAutoGrammar == true
+    }
+
+    // MARK: - Events from the input controller
+
+    /// Focus moved to a (possibly different) app: drop everything in flight.
+    func noteFocus(bundleID: String) {
+        cancelAll()
+        if bundleID != lastBundleID {
+            lastBundleID = bundleID
+            StatusBarController.shared.refreshMenu()
+        }
+    }
+
+    /// Any keyDown: a pending idle timer or in-flight request is now stale.
+    func noteKeystroke() {
+        generation.invalidate()
+        idleTask?.cancel()
+        idleTask = nil
+        requestTask?.cancel()
+        requestTask = nil
+        clearActivityBadge()
+    }
+
+    /// Focus loss, mode switch, deactivate.
+    func cancelAll() {
+        noteKeystroke()
+        dismiss(countAsDismissed: false)
+    }
+
+    /// Hide our row (if it is the one showing) and forget the suggestion.
+    func dismiss(countAsDismissed: Bool = true) {
+        guard pending != nil else { return }
+        let ours = CandidatesPanel.shared.acceptTabCandidate()?.isAutoGrammar == true
+        pending = nil
+        if ours { CandidatesPanel.shared.hide() }
+        if countAsDismissed { AutoGrammarCounters.increment(.dismissed) }
+    }
+
+    /// Called right after a sentence terminator was typed (EN: before the host inserts it —
+    /// the idle delay covers that; MM: after MBoard inserted `။`).
+    func sentenceTerminatorTyped(
+        client: IMKTextInput & NSObjectProtocol,
+        present: @escaping ([Completion]) -> Void
+    ) {
+        let cfg = RewriteStore.shared.config
+        // Cheapest exits first; nothing is read here.
+        guard cfg.autoGrammarEnabled else { return }
+        let bundleID = Self.frontmostBundleID()
+        guard cfg.isAutoGrammarAllowed(bundleID: bundleID), !health.isSuppressed(bundleID: bundleID) else { return }
+
+        let token = generation.value
+        let delay = UInt64(max(400, cfg.autoGrammarIdleMs)) * 1_000_000
+        idleTask?.cancel()
+        idleTask = Task { @MainActor [weak self, weak client] in
+            try? await Task.sleep(nanoseconds: delay)
+            guard !Task.isCancelled, let self, let client, self.generation.isCurrent(token) else { return }
+            self.fire(client: client, bundleID: bundleID, token: token, present: present)
+        }
+    }
+
+    // MARK: - Accept
+
+    /// Read-only: would Tab apply the suggestion right now?
+    func canAcceptNow(client: IMKTextInput & NSObjectProtocol) -> Bool {
+        guard let p = pending else { return false }
+        return verifiedRange(for: p, client: client) != nil
+    }
+
+    /// Apply the suggestion if (and only if) the host still shows the original sentence
+    /// with the caret at its end. Otherwise insert NOTHING.
+    @discardableResult
+    func accept(client: IMKTextInput & NSObjectProtocol) -> Bool {
+        guard let p = pending else { return false }
+        pending = nil
+        CandidatesPanel.shared.hide()
+        guard let range = verifiedRange(for: p, client: client) else {
+            AutoGrammarCounters.increment(.abortedReplace)
+            health.recordAbort(bundleID: p.bundleID)
+            return false
+        }
+        client.insertText(p.corrected, replacementRange: range)
+        AutoGrammarCounters.increment(.accepted)
+        health.recordSuccess(bundleID: p.bundleID)
+        return true
+    }
+
+    // MARK: - Menu
+
+    func setEnabled(_ enabled: Bool) {
+        var cfg = RewriteStore.shared.config
+        cfg.autoGrammarEnabled = enabled
+        RewriteStore.shared.save(cfg)
+        if !enabled { cancelAll() }
+    }
+
+    func isAllowed(bundleID: String) -> Bool {
+        RewriteStore.shared.config.autoGrammarAllowedBundleIDs.contains(bundleID)
+    }
+
+    func canBeAllowed(bundleID: String) -> Bool {
+        !bundleID.isEmpty && !RewriteStore.shared.config.deniedBundleIDs.contains(bundleID)
+    }
+
+    func setAllowed(_ allowed: Bool, bundleID: String) {
+        guard canBeAllowed(bundleID: bundleID) else { return }
+        var cfg = RewriteStore.shared.config
+        var list = cfg.autoGrammarAllowedBundleIDs.filter { $0 != bundleID }
+        if allowed { list.append(bundleID) }
+        cfg.autoGrammarAllowedBundleIDs = list
+        RewriteStore.shared.save(cfg)
+        if !allowed { cancelAll() }
+    }
+
+    // MARK: - Internals
+
+    private func fire(
+        client: IMKTextInput & NSObjectProtocol,
+        bundleID: String,
+        token: UInt64,
+        present: @escaping ([Completion]) -> Void
+    ) {
+        // Never compete with Rewrite or an open candidate list.
+        guard !RewriteController.shared.isActive, !CandidatesPanel.shared.isShowing else { return }
+        let cfg = RewriteStore.shared.config
+
+        // 1. Checks that need no text — Secure Input is checked before ANY host read.
+        if AutoGrammarGate.preRead(
+            config: cfg,
+            bundleID: bundleID,
+            secureInput: IsSecureEventInputEnabled(),
+            aiReady: AISuggester.shared.isReady
+        ) != nil {
+            AutoGrammarCounters.increment(.skippedGuard)
+            return
+        }
+
+        // 2. Read only the text just before the caret (bounded window).
+        let sel = client.selectedRange()
+        guard sel.location != NSNotFound, sel.length == 0, sel.location > 0 else {
+            AutoGrammarCounters.increment(.abortedRead)
+            return
+        }
+        let windowLength = min(sel.location, max(64, cfg.maxSourceScalars * 2))
+        let windowStart = sel.location - windowLength
+        guard let window = client.attributedSubstring(
+            from: NSRange(location: windowStart, length: windowLength)
+        )?.string,
+            (window as NSString).length == windowLength else {
+            // Host does not expose its text reliably: count toward per-app suppression.
+            AutoGrammarCounters.increment(.abortedRead)
+            health.recordAbort(bundleID: bundleID)
+            return
+        }
+        // Too short / not a finished sentence: normal, silent, not a host problem.
+        guard let extracted = AutoGrammarSentence.extractLast(from: window) else { return }
+        let sentence = extracted.text
+        let range = NSRange(location: windowStart + extracted.utf16Offset, length: extracted.utf16Length)
+
+        // 3. Text checks (block reasons, Romanized) + rate limit.
+        guard AutoGrammarGate.evaluate(
+            config: cfg,
+            bundleID: bundleID,
+            secureInput: IsSecureEventInputEnabled(),
+            aiReady: true,
+            sentence: sentence
+        ) == .send else {
+            AutoGrammarCounters.increment(.skippedGuard)
+            return
+        }
+        limiter.maxPerMinute = cfg.autoGrammarMaxPerMinute
+        guard limiter.tryAcquire(now: Date()) else {
+            AutoGrammarCounters.increment(.skippedGuard)
+            return
+        }
+
+        // 4. Mask, send one request on our own task (AISuggester's live-completion task is separate).
+        let mask = RewriteMasking.mask(sentence, customTerms: cfg.customMaskTerms)
+        let prompt = RewritePrompt.buildAuto(maskedSentence: mask.masked, register: cfg.professionalRegister)
+        let aiConfig = AISuggester.shared.loadConfig()
+        let maxTokens = cfg.maxTokens
+        let timeout = cfg.requestTimeoutSeconds
+
+        AutoGrammarCounters.increment(.sent)
+        setActivityBadge()
+        requestTask?.cancel()
+        requestTask = Task { @MainActor [weak self, weak client] in
+            let outcome = await AISuggester.requestRawTextDetailed(
+                cfg: aiConfig,
+                prompt: prompt,
+                maxTokens: maxTokens,
+                timeout: timeout
+            )
+            guard let self else { return }
+            self.clearActivityBadge()
+            guard !Task.isCancelled, self.generation.isCurrent(token), let client else { return }
+
+            let raw: String
+            switch outcome {
+            case .success(let text):
+                raw = text
+            case .failure:
+                AutoGrammarCounters.increment(.requestFailed)
+                return
+            }
+            guard let result = AutoGrammarResponseParser.parse(raw) else {
+                AutoGrammarCounters.increment(.badResponse)
+                return
+            }
+            guard result.changed else {
+                AutoGrammarCounters.increment(.noChange)
+                return
+            }
+            guard AutoGrammarDecision.isAcceptable(corrected: result.corrected, masked: mask.masked),
+                  let restored = AutoGrammarSurface.restore(corrected: result.corrected, original: sentence, mask: mask) else {
+                AutoGrammarCounters.increment(.badResponse)
+                return
+            }
+            guard AutoGrammarDecision.shouldShow(original: sentence, corrected: restored, changed: true) else {
+                AutoGrammarCounters.increment(.noChange)
+                return
+            }
+            // Caret must not have moved (mouse clicks produce no keystroke).
+            let now = client.selectedRange()
+            guard now.length == 0, now.location == range.location + range.length else {
+                AutoGrammarCounters.increment(.abortedRead)
+                return
+            }
+            guard !RewriteController.shared.isActive, !CandidatesPanel.shared.isShowing else { return }
+
+            self.pending = Pending(sentence: sentence, range: range, corrected: restored, bundleID: bundleID)
+            present([.autoGrammar(restored)])
+        }
+    }
+
+    private func verifiedRange(for p: Pending, client: IMKTextInput & NSObjectProtocol) -> NSRange? {
+        let sel = client.selectedRange()
+        let host = client.attributedSubstring(from: p.range)?.string
+        return AutoGrammarReplace.verifiedRange(
+            sentence: p.sentence,
+            sentenceRange: p.range,
+            caretLocation: sel.location,
+            selectionLength: sel.length,
+            hostTextAtRange: host
+        )
+    }
+
+    private func setActivityBadge() {
+        guard !RewriteController.shared.isActive else { return }
+        ownsActivityBadge = true
+        StatusBarController.shared.setRewriteActivity(.sending)
+    }
+
+    private func clearActivityBadge() {
+        guard ownsActivityBadge else { return }
+        ownsActivityBadge = false
+        if !RewriteController.shared.isActive {
+            StatusBarController.shared.setRewriteActivity(.idle)
+        }
+    }
+
+    private static func frontmostBundleID() -> String {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+    }
+}

@@ -225,7 +225,7 @@ final class CandidatesPanel: NSPanel {
         rowViews.removeAll()
 
         let font = MBoardFont.candidateFont(size: 17)
-        let wantsWrap = capped.contains { $0.isRewrite || $0.isNonInsertableRow }
+        let wantsWrap = capped.contains { $0.isRewrite || $0.isNonInsertableRow || $0.isAutoGrammar }
         let measuringWidth: CGFloat = wantsWrap ? 420 : 280
         let rowHeights: [CGFloat] = capped.map { item in
             rowHeight(for: item, font: font, width: measuringWidth)

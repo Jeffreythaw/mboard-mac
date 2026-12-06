@@ -25,6 +25,8 @@ struct Completion: Equatable {
         case rewriteInsert
         /// Confirm / guidance / configure action — handled by rewrite state machine.
         case rewriteAction(String)
+        /// Auto Grammar suggestion: replace the just-finished sentence after host re-verify.
+        case autoGrammarInsert
     }
     var action = Action.append
 
@@ -54,6 +56,16 @@ struct Completion: Equatable {
 
     static func rewriteVariant(text: String, tone: String) -> Completion {
         Completion(title: text, suffix: text, isAI: true, toneLabel: tone, isRewrite: true, action: .rewriteInsert)
+    }
+
+    /// One Auto Grammar row. Not a Rewrite session row: digits/Enter keep their normal meaning.
+    static func autoGrammar(_ corrected: String) -> Completion {
+        Completion(title: corrected, suffix: corrected, isAI: true, toneLabel: "Grammar ⇥", action: .autoGrammarInsert)
+    }
+
+    var isAutoGrammar: Bool {
+        if case .autoGrammarInsert = action { return true }
+        return false
     }
 
     static func rewriteError(_ message: String, actionID: String = "dismiss") -> Completion {
@@ -108,7 +120,7 @@ struct Completion: Equatable {
         case .replace(let token):
             return result.matchesCaret(in: original, before: before.dropLast(token.left.count) + title,
                                        after: String(after.dropFirst(token.right.count)))
-        case .rewriteInsert, .rewriteAction:
+        case .rewriteInsert, .rewriteAction, .autoGrammarInsert:
             return false
         }
     }
