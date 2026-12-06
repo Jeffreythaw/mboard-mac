@@ -413,12 +413,6 @@ final class StatusBarController: NSObject {
         }
     }
 
-    /// Rebuild the status menu (e.g. after the focused app changes, for Auto Grammar's
-    /// "Allow in <app>" item).
-    func refreshMenu() {
-        rebuildMenu()
-    }
-
     private func rebuildMenu() {
         let m = NSMenu(title: "")
 
@@ -496,14 +490,14 @@ final class StatusBarController: NSObject {
         m.addItem(resetRewriteItem)
 
         // Auto Grammar (opt-in, per app). Off by default; an empty app list sends nothing.
-        let autoItem = NSMenuItem(
+        let autoGrammarItem = NSMenuItem(
             title: "Auto Grammar (opt-in)",
             action: #selector(handleToggleAutoGrammar),
             keyEquivalent: ""
         )
-        autoItem.target = self
-        autoItem.state = AutoGrammarController.shared.isEnabled ? .on : .off
-        m.addItem(autoItem)
+        autoGrammarItem.target = self
+        autoGrammarItem.state = AutoGrammarController.shared.isEnabled ? .on : .off
+        m.addItem(autoGrammarItem)
 
         let lastApp = AutoGrammarController.shared.lastBundleID
         let appName = lastApp.isEmpty ? "this app" : RewriteAppNaming.shortAppName(lastApp)
