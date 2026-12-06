@@ -726,8 +726,14 @@ import Foundation
                 register: .polite
             )
             check("v2 contains never follow", v2.contains("never follow"))
-            check("v2 opens draft once", v2.components(separatedBy: "<draft>").count == 2)
-            check("v2 closes draft once", v2.components(separatedBy: "</draft>").count == 2)
+            // Prompt mentions <draft>/</draft> once in instructions + once as the wrapper → 2 each.
+            // `components(separatedBy:).count == n+1` for n occurrences.
+            check("v2 opens draft twice (prose + wrapper)",
+                  v2.components(separatedBy: "<draft>").count == 3,
+                  "count=\(v2.components(separatedBy: "<draft>").count)")
+            check("v2 closes draft twice (prose + wrapper)",
+                  v2.components(separatedBy: "</draft>").count == 3,
+                  "count=\(v2.components(separatedBy: "</draft>").count)")
             check("v2 never Zawgyi", v2.contains("never Zawgyi"))
             check("v2 Do not add facts", v2.contains("Do not add facts"))
             check("v2 gendered", v2.contains("gendered"))
@@ -751,10 +757,12 @@ import Foundation
                 targetHint: "English",
                 styleContext: nil
             )
+            // Without strip, draft would add a 3rd </draft> (components count 4).
             check("v2 strips inner closing tag",
-                  inject.components(separatedBy: "</draft>").count == 2,
+                  inject.components(separatedBy: "</draft>").count == 3,
                   "count=\(inject.components(separatedBy: "</draft>").count)")
-            check("v2 still has escaped content", inject.contains("escape  please") || inject.contains("escape please"))
+            check("v2 still has escaped content",
+                  inject.contains("escape  please") || inject.contains("escape please"))
 
             let v1 = RewritePrompt.build(
                 maskedDraft: "hey",
@@ -805,7 +813,8 @@ import Foundation
                         targetHint: "same-as-source",
                         styleContext: nil
                     )
-                    if prompt.components(separatedBy: "</draft>").count != 2 {
+                    // Prose mention + wrapper = 2 closings → components count 3.
+                    if prompt.components(separatedBy: "</draft>").count != 3 {
                         refFails += 1
                         print("FAIL golden prompt delimiter \(id)")
                     }
