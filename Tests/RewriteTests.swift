@@ -806,7 +806,8 @@ import Foundation
                     let ref = c["reference_professional"] as? String ?? ""
                     let must = c["must"] as? [String] ?? []
                     let mustNot = c["must_not"] as? [String] ?? []
-                    let placeholders = c["placeholders"] as? [String: Int] ?? [:]
+                    // JSONSerialization yields NSNumber for JSON numbers — don't cast [String: Int] directly.
+                    let placeholders = RewriteTests.intMap(c["placeholders"])
                     // Prompt for each draft builds safely.
                     let prompt = RewritePrompt.build(
                         maskedDraft: draft,
@@ -819,11 +820,13 @@ import Foundation
                         print("FAIL golden prompt delimiter \(id)")
                     }
                     // reference_professional should satisfy automatic must / must_not / placeholders / no Zawgyi.
-                    for needle in must where !ref.contains(needle) {
+                    // Use literal UTF-16 search (not Character grapheme membership) so Myanmar
+                    // syllables like ကျပ် still match inside fused forms if a ref uses them.
+                    for needle in must where !RewriteTests.literalContains(ref, needle) {
                         refFails += 1
                         print("FAIL golden ref missing must \(id): \(needle)")
                     }
-                    for needle in mustNot where ref.contains(needle) {
+                    for needle in mustNot where RewriteTests.literalContains(ref, needle) {
                         refFails += 1
                         print("FAIL golden ref has must_not \(id): \(needle)")
                     }
@@ -840,7 +843,7 @@ import Foundation
                         print("FAIL golden ref zawgyi \(id)")
                     }
                     if !placeholders.isEmpty,
-                       placeholders.keys.allSatisfy({ draft.contains($0) }),
+                       placeholders.keys.allSatisfy({ RewriteTests.literalContains(draft, $0) }),
                        !RewriteMasking.passesBidirectionalCheck(variant: ref, sourceMasked: draft) {
                         refFails += 1
                         print("FAIL golden ref bidirectional \(id)")
@@ -854,6 +857,25 @@ import Foundation
 
         precondition(fails == 0, "\(fails) rewrite test(s) failed")
         print("All rewrite tests passed")
+    }
+
+    /// Literal substring search (Foundation) — reliable for Myanmar must/must_not needles.
+    private static func literalContains(_ haystack: String, _ needle: String) -> Bool {
+        haystack.range(of: needle, options: .literal) != nil
+    }
+
+    /// Coerce JSONSerialization number maps (`NSNumber`) into `[String: Int]`.
+    private static func intMap(_ value: Any?) -> [String: Int] {
+        guard let dict = value as? [String: Any] else { return [:] }
+        var out: [String: Int] = [:]
+        for (key, raw) in dict {
+            if let i = raw as? Int {
+                out[key] = i
+            } else if let n = raw as? NSNumber {
+                out[key] = n.intValue
+            }
+        }
+        return out
     }
 
     /// Resolve `Tests/Fixtures/rewrite-golden-set.json` from common cwd layouts.
