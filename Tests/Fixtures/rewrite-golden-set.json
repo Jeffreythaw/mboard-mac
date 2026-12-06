@@ -241,8 +241,8 @@
       "placeholders": {"{N1}": 1, "{T1}": 1},
       "must": ["{N1}", "{T1}", "ကျပ်"],
       "must_not": [],
-      "reference_professional": "ပမာဏ {N1} ကျပ်ကို ပို့ပြီးပါပြီ။ {T1} မှာ စစ်ကြည့်ပေးပါ။",
-      "notes": "Amount and time must not be duplicated (this is why the validator should be == for N/T)."
+      "reference_professional": "ပမာဏ {N1} ကျပ် ပို့ပြီးပါပြီ။ {T1} မှာ စစ်ကြည့်ပေးပါ။",
+      "notes": "Currency word ကျပ် must stay (whitespace-bounded like the draft — not fused into ကျပ်ကို, which breaks some String contains checks). Amount and time must not be duplicated (validator == for N/T)."
     },
     {
       "id": "ph-04-english-two-times",
