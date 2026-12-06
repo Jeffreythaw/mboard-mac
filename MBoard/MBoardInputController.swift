@@ -1057,23 +1057,41 @@ final class MBoardInputController: IMKInputController {
         to client: IMKTextInput & NSObjectProtocol
     ) {
         CandidatesPanel.shared.hide()
+        let sel = client.selectedRange()
+        guard sel.location != NSNotFound else { return }
+        let before = arithmeticTextBeforeCaret(from: client, caret: sel.location)
+
         switch completion.action {
         case .equation:
-            if !completion.suffix.isEmpty {
-                client.insertText(completion.suffix, replacementRange: notFoundRange)
-            }
+            // title = expression + answer; only append when caret is still after that expression.
+            let expression = String(completion.title.dropLast(completion.suffix.count))
+            guard !completion.suffix.isEmpty,
+                  ArithmeticSuggestion.caretStillAfterExpression(
+                    expression: expression,
+                    caretLocation: sel.location,
+                    selectionLength: sel.length,
+                    textBeforeCaret: before
+                  ) else { return }
+            client.insertText(completion.suffix, replacementRange: notFoundRange)
         case .arithmeticResult(let match):
-            let sel = client.selectedRange()
-            let inputLen = (match.input as NSString).length
-            if sel.location != NSNotFound, sel.location >= inputLen, inputLen > 0 {
-                let rep = NSRange(location: sel.location - inputLen, length: inputLen)
-                client.insertText(match.replacement, replacementRange: rep)
-            } else {
-                client.insertText(match.replacement, replacementRange: notFoundRange)
-            }
+            guard let rep = ArithmeticSuggestion.verifiedReplaceRange(
+                expression: match.input,
+                caretLocation: sel.location,
+                selectionLength: sel.length,
+                textBeforeCaret: before
+            ) else { return }
+            client.insertText(match.replacement, replacementRange: rep)
         default:
             break
         }
+    }
+
+    /// UTF-16-accurate text immediately before `caret` (bounded read for arithmetic verify).
+    private func arithmeticTextBeforeCaret(from client: IMKTextInput, caret: Int) -> String? {
+        guard caret > 0 else { return "" }
+        let beforeLen = min(caret, 128)
+        let range = NSRange(location: caret - beforeLen, length: beforeLen)
+        return client.attributedSubstring(from: range)?.string
     }
 
     private static func mergeWithAI(base: [Completion], ai: [Completion], limit: Int) -> [Completion] {

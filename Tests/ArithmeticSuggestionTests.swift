@@ -47,6 +47,38 @@ import Foundation
             check("1/3 completions", false)
         }
 
+        // Codex P2: refuse replace/append when caret moved, selection non-empty, or suffix mismatch.
+        let expr = "12+7="
+        let exprLen = (expr as NSString).length
+        let okRange = ArithmeticSuggestion.verifiedReplaceRange(
+            expression: expr,
+            caretLocation: exprLen,
+            selectionLength: 0,
+            textBeforeCaret: expr
+        )
+        check("verify replace happy path",
+              okRange == NSRange(location: 0, length: exprLen), "\(String(describing: okRange))")
+        check("verify rejects non-empty selection",
+              ArithmeticSuggestion.verifiedReplaceRange(
+                expression: expr, caretLocation: exprLen, selectionLength: 2, textBeforeCaret: expr
+              ) == nil)
+        check("verify rejects moved caret / wrong suffix",
+              ArithmeticSuggestion.verifiedReplaceRange(
+                expression: expr, caretLocation: exprLen, selectionLength: 0, textBeforeCaret: "hello="
+              ) == nil)
+        check("verify rejects short before",
+              ArithmeticSuggestion.verifiedReplaceRange(
+                expression: expr, caretLocation: 3, selectionLength: 0, textBeforeCaret: "7="
+              ) == nil)
+        check("caretStillAfter matches verify",
+              ArithmeticSuggestion.caretStillAfterExpression(
+                expression: expr, caretLocation: exprLen, selectionLength: 0, textBeforeCaret: "Lunch is " + expr
+              ))
+        check("caretStillAfter false when selection",
+              !ArithmeticSuggestion.caretStillAfterExpression(
+                expression: expr, caretLocation: exprLen, selectionLength: 1, textBeforeCaret: expr
+              ))
+
         if fails > 0 {
             fputs("ArithmeticSuggestionTests: \(fails) failure(s)\n", stderr)
             exit(1)

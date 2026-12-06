@@ -88,6 +88,40 @@ struct ArithmeticSuggestion {
          Completion(title: answer, suffix: "", action: .arithmeticResult(TextReplacementMatch(input: expression, replacement: answer)))]
     }
 
+    /// Safe UTF-16 replace range when the caret is still empty and immediately after `expression`.
+    /// Returns `nil` if the selection is non-empty, the caret moved, or the preceding text no longer
+    /// equals `expression` — callers must not overwrite host text in that case.
+    static func verifiedReplaceRange(
+        expression: String,
+        caretLocation: Int,
+        selectionLength: Int,
+        textBeforeCaret: String?
+    ) -> NSRange? {
+        guard selectionLength == 0, caretLocation != NSNotFound, !expression.isEmpty else { return nil }
+        let inputLen = (expression as NSString).length
+        guard caretLocation >= inputLen, let before = textBeforeCaret else { return nil }
+        let nsBefore = before as NSString
+        guard nsBefore.length >= inputLen else { return nil }
+        let suffix = nsBefore.substring(from: nsBefore.length - inputLen)
+        guard suffix == expression else { return nil }
+        return NSRange(location: caretLocation - inputLen, length: inputLen)
+    }
+
+    /// True when an empty caret still sits immediately after `expression` (for appending the answer).
+    static func caretStillAfterExpression(
+        expression: String,
+        caretLocation: Int,
+        selectionLength: Int,
+        textBeforeCaret: String?
+    ) -> Bool {
+        verifiedReplaceRange(
+            expression: expression,
+            caretLocation: caretLocation,
+            selectionLength: selectionLength,
+            textBeforeCaret: textBeforeCaret
+        ) != nil
+    }
+
     /// Display only. Acceptance and VoiceOver use the full completion title.
     static func preview(for choice: Completion, fits: (String) -> Bool) -> String {
         let answer = choice.action == .equation ? choice.suffix : choice.title
