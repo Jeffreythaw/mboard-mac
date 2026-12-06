@@ -16,6 +16,7 @@
 		BB0000070000000000000007 /* KeyboardLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000070000000000000007 /* KeyboardLayout.swift */; };
 		BB0000080000000000000008 /* LearnedWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000080000000000000008 /* LearnedWords.swift */; };
 		BB0000090000000000000009 /* TextReplacements.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000090000000000000009 /* TextReplacements.swift */; };
+		BB0000380000000000000038 /* ArithmeticSuggestion.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000380000000000000038 /* ArithmeticSuggestion.swift */; };
 		BB0000100000000000000010 /* MBoard.icns in Resources */ = {isa = PBXBuildFile; fileRef = AA0000100000000000000010 /* MBoard.icns */; };
 		BB0000110000000000000011 /* BurmeseWords.txt in Resources */ = {isa = PBXBuildFile; fileRef = AA0000110000000000000011 /* BurmeseWords.txt */; };
 		BB0000120000000000000012 /* BurmeseWords-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = AA0000120000000000000012 /* BurmeseWords-LICENSE.txt */; };
@@ -54,6 +55,7 @@
 		AA0000070000000000000007 /* KeyboardLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardLayout.swift; sourceTree = "<group>"; };
 		AA0000080000000000000008 /* LearnedWords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearnedWords.swift; sourceTree = "<group>"; };
 		AA0000090000000000000009 /* TextReplacements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextReplacements.swift; sourceTree = "<group>"; };
+		AA0000380000000000000038 /* ArithmeticSuggestion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArithmeticSuggestion.swift; sourceTree = "<group>"; };
 		AA0000100000000000000010 /* MBoard.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = MBoard.icns; sourceTree = "<group>"; };
 		AA0000110000000000000011 /* BurmeseWords.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = BurmeseWords.txt; sourceTree = "<group>"; };
 		AA0000120000000000000012 /* BurmeseWords-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "BurmeseWords-LICENSE.txt"; sourceTree = "<group>"; };
@@ -145,6 +147,7 @@
 				AA0000070000000000000007 /* KeyboardLayout.swift */,
 				AA0000080000000000000008 /* LearnedWords.swift */,
 				AA0000090000000000000009 /* TextReplacements.swift */,
+				AA0000380000000000000038 /* ArithmeticSuggestion.swift */,
 				AA0000270000000000000027 /* RewriteMasking.swift */,
 				AA0000320000000000000032 /* RewriteSecretGuard.swift */,
 				AA0000280000000000000028 /* RewriteConfig.swift */,
@@ -265,6 +268,7 @@
 				BB0000070000000000000007 /* KeyboardLayout.swift in Sources */,
 				BB0000080000000000000008 /* LearnedWords.swift in Sources */,
 				BB0000090000000000000009 /* TextReplacements.swift in Sources */,
+				BB0000380000000000000038 /* ArithmeticSuggestion.swift in Sources */,
 				BB0000340000000000000034 /* AccentRole.swift in Sources */,
 				BB0000350000000000000035 /* RewriteActivity.swift in Sources */,
 				BB0000360000000000000036 /* KeyboardIconAnimation.swift in Sources */,

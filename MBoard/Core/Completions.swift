@@ -15,6 +15,12 @@ struct Completion: Equatable {
     enum Action: Equatable {
         case append, replace(EnglishToken), selection, keep
         case textReplacement(TextReplacementMatch), keepShortcut(String)
+        /// Append the answer after a typed `expr=` (host already ends with `=`).
+        case equation
+        /// Replace the typed expression with the computed answer.
+        case arithmeticResult(TextReplacementMatch)
+        /// Offline next-word prediction (unused by mac IMK today; reserved for Core parity).
+        case nextWord
         /// Rewrite variant: replace the snapshotted draft span.
         case rewriteInsert
         /// Confirm / guidance / configure action — handled by rewrite state machine.
@@ -32,6 +38,13 @@ struct Completion: Equatable {
     var isTextReplacement: Bool {
         if case .textReplacement = action { return true }
         return false
+    }
+
+    var isArithmetic: Bool {
+        switch action {
+        case .equation, .arithmeticResult: return true
+        default: return false
+        }
     }
 
     /// True when Tab/Enter/click must not insert `title` as host text.
@@ -82,13 +95,13 @@ struct Completion: Equatable {
         case .keepShortcut(let input):
             return result == original && original.document != nil && original.selection?.isEmpty != false
                 && before.hasSuffix(input)
-        case .textReplacement(let match):
+        case .textReplacement(let match), .arithmeticResult(let match):
             return match.confirmed(from: original, to: result)
         case .keep:
             guard result == original, original.document != nil, original.selection?.isEmpty != false,
                   let token = EnglishToken(before: before, after: after) else { return false }
             return token.word == title
-        case .append:
+        case .append, .nextWord, .equation:
             return result.matchesCaret(in: original, before: before + suffix, after: after)
         case .selection:
             return result.matchesCaret(in: original, before: before + title, after: after)
@@ -864,6 +877,9 @@ enum Completions {
             var seen = Set<String>()
             func add(_ word: String, learned: Bool = false) {
                 guard result.count < limit else { return }
+                // A Burmese prefix contains only Myanmar scalars. Reject nonmatches
+                // before folding case and apostrophes for duplicate detection.
+                if language == .burmese, !word.utf8.starts(with: prefix.utf8) { return }
                 let normalized = key(word)
                 guard normalized.utf8.starts(with: needle.utf8), normalized != needle,
                       seen.insert(normalized).inserted else { return }

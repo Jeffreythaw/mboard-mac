@@ -268,6 +268,10 @@ final class MBoardInputController: IMKInputController {
             finalizeTypedEnglishWord()
             clearPreviousWordContext()
             CandidatesPanel.shared.hide()
+            // Host inserts the character after we return false; probe once `=` lands.
+            if ch == "=" {
+                scheduleArithmeticCandidates(for: client)
+            }
         }
         return false
     }
@@ -517,6 +521,9 @@ final class MBoardInputController: IMKInputController {
             resetBuffers(keepPreviousWord: false)
             CandidatesPanel.shared.hide()
             client.insertText(str, replacementRange: notFoundRange)
+            if str == "=" {
+                scheduleArithmeticCandidates(for: client)
+            }
             return true
         }
     }
@@ -833,6 +840,11 @@ final class MBoardInputController: IMKInputController {
         AISuggester.shared.cancelPending()
         englishGeneration &+= 1
 
+        if completion.isArithmetic {
+            applyArithmeticCompletion(completion, to: client)
+            return
+        }
+
         // Rewrite variants / confirm / error rows — never fall through to word-completion insert.
         if completion.isRewrite || completion.isNonInsertableRow || RewriteController.shared.isActive {
             let caret = caretScreenRect(from: client, markedLength: (displayText(composition.text) as NSString).length)
@@ -1005,6 +1017,81 @@ final class MBoardInputController: IMKInputController {
             learnedEnglish: learnedEnglish,
             bigrams: SmartSuggester.shared.currentBigramsSnapshot()
         )
+    }
+
+    // MARK: - Arithmetic (upstream Core port)
+
+    /// After the host accepts `=` (EN passthrough or MM literal insert), look for `expr=`.
+    private func scheduleArithmeticCandidates(for client: IMKTextInput & NSObjectProtocol) {
+        guard suggestionsEnabled, !RewriteController.shared.isActive else { return }
+        englishGeneration &+= 1
+        let gen = englishGeneration
+        DispatchQueue.main.async { [weak self, weak lastClient] in
+            guard let self, let active = lastClient ?? self.lastClient else { return }
+            guard self.englishGeneration == gen, self.suggestionsEnabled,
+                  !RewriteController.shared.isActive else { return }
+            guard let context = self.arithmeticHostContext(from: active),
+                  let calculation = ArithmeticSuggestion(at: context) else { return }
+            let caret = self.caretScreenRect(from: active, markedLength: 0)
+            CandidatesPanel.shared.show(calculation.completions, near: caret)
+        }
+    }
+
+    /// Best-effort IMK document window around the caret for Foundation `HostContext` matching.
+    private func arithmeticHostContext(from client: IMKTextInput) -> HostContext? {
+        let sel = client.selectedRange()
+        guard sel.location != NSNotFound, sel.length == 0 else { return nil }
+        let beforeLen = min(sel.location, 128)
+        let beforeRange = NSRange(location: sel.location - beforeLen, length: beforeLen)
+        let before = beforeLen > 0 ? client.attributedSubstring(from: beforeRange)?.string : ""
+        let docLen = Int(client.length())
+        let afterLen = min(8, max(0, docLen - sel.location))
+        let afterRange = NSRange(location: sel.location, length: afterLen)
+        let after = afterLen > 0 ? (client.attributedSubstring(from: afterRange)?.string ?? "") : ""
+        // Any stable document id is fine — ArithmeticSuggestion only requires non-nil.
+        return HostContext(document: UUID(), before: before, after: after, selection: nil)
+    }
+
+    private func applyArithmeticCompletion(
+        _ completion: Completion,
+        to client: IMKTextInput & NSObjectProtocol
+    ) {
+        CandidatesPanel.shared.hide()
+        let sel = client.selectedRange()
+        guard sel.location != NSNotFound else { return }
+        let before = arithmeticTextBeforeCaret(from: client, caret: sel.location)
+
+        switch completion.action {
+        case .equation:
+            // title = expression + answer; only append when caret is still after that expression.
+            let expression = String(completion.title.dropLast(completion.suffix.count))
+            guard !completion.suffix.isEmpty,
+                  ArithmeticSuggestion.caretStillAfterExpression(
+                    expression: expression,
+                    caretLocation: sel.location,
+                    selectionLength: sel.length,
+                    textBeforeCaret: before
+                  ) else { return }
+            client.insertText(completion.suffix, replacementRange: notFoundRange)
+        case .arithmeticResult(let match):
+            guard let rep = ArithmeticSuggestion.verifiedReplaceRange(
+                expression: match.input,
+                caretLocation: sel.location,
+                selectionLength: sel.length,
+                textBeforeCaret: before
+            ) else { return }
+            client.insertText(match.replacement, replacementRange: rep)
+        default:
+            break
+        }
+    }
+
+    /// UTF-16-accurate text immediately before `caret` (bounded read for arithmetic verify).
+    private func arithmeticTextBeforeCaret(from client: IMKTextInput, caret: Int) -> String? {
+        guard caret > 0 else { return "" }
+        let beforeLen = min(caret, 128)
+        let range = NSRange(location: caret - beforeLen, length: beforeLen)
+        return client.attributedSubstring(from: range)?.string
     }
 
     private static func mergeWithAI(base: [Completion], ai: [Completion], limit: Int) -> [Completion] {
