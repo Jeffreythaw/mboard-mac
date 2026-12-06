@@ -217,14 +217,15 @@ final class AISuggester {
         let stylePart = styleContext.map { "\($0)\n" } ?? ""
         return """
         \(stylePart)Rewrite the user's chat draft for WhatsApp-style messaging.
+        The draft may be casual / typed-as-you-speak (e.g. rough Myanmar, Romanized Burmese, or informal English) — fix grammar, spelling, and particle/register mistakes on EVERY axis while keeping the same meaning.
         Target language HINT: \(targetHint) (heuristic only — not authoritative).
         Source may be Myanmar script, English, or Romanized Burmese; detect and set source_lang.
         Return ONLY JSON:
         {"friendly":"...","professional":"...","brief":"...","source_lang":"my"|"en"|"mixed"}
         Preserve placeholders like {N1}/{T1}/{C1} exactly; include every source placeholder at least as often as in the draft; do not invent new placeholders.
         Masked {N#} values may be counts (people/items) — keep grammatical number after the placeholder; {C#} are custom masked terms — keep them intact.
-        Keep meaning; no quotes/markdown; each value one message ready to send; variants must differ in tone/length.
-        Respect Burmese register: Friendly ≈ casual spoken; Professional ≈ polite written chat; Brief ≈ minimal particles.
+        Keep meaning; no quotes/markdown; each value one message ready to send; variants must differ in tone/length (not by leaving typos unfixed).
+        Axis guide — Friendly ≈ warm casual but still grammatically correct; Professional ≈ polite clear professional-register chat with corrected grammar (primary polish); Brief ≈ shortest correct sendable line, minimal particles.
         Draft: \"\"\"\(maskedDraft)\"\"\"
         """
     }
