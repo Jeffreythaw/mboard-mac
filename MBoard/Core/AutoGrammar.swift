@@ -391,6 +391,25 @@ enum AutoGrammarCounters {
         case abortedRead
         case abortedReplace
         case requestFailed
+        // Stage counters (numbers only) so a silent failure can be located:
+        case armed            // terminator seen in an allowed app, idle timer started
+        case fired            // idle timer reached the read step
+        case staleIdle        // a key / focus change cancelled the idle timer
+        case shown            // suggestion row presented
+        case skipDisabled, skipSecureInput, skipAppNotAllowed, skipAiNotReady
+        case skipBlocked, skipRomanized, skipRateLimited, skipBusy
+    }
+
+    static func skipKey(_ skip: AutoGrammarGate.Skip) -> Key {
+        switch skip {
+        case .disabled: return .skipDisabled
+        case .secureInput: return .skipSecureInput
+        case .appNotAllowed: return .skipAppNotAllowed
+        case .aiNotReady: return .skipAiNotReady
+        case .blocked: return .skipBlocked
+        case .romanized: return .skipRomanized
+        case .rateLimited: return .skipRateLimited
+        }
     }
 
     static func increment(_ key: Key) {

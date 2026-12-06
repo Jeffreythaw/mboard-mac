@@ -85,16 +85,29 @@ final class AutoGrammarController {
     ) {
         let cfg = RewriteStore.shared.config
         // Cheapest exits first; nothing is read here.
-        guard cfg.autoGrammarEnabled else { return }
+        guard cfg.autoGrammarEnabled else {
+            AutoGrammarCounters.increment(.skipDisabled)
+            return
+        }
         let bundleID = Self.frontmostBundleID()
-        guard cfg.isAutoGrammarAllowed(bundleID: bundleID), !health.isSuppressed(bundleID: bundleID) else { return }
+        guard cfg.isAutoGrammarAllowed(bundleID: bundleID), !health.isSuppressed(bundleID: bundleID) else {
+            AutoGrammarCounters.increment(.skipAppNotAllowed)
+            return
+        }
+        AutoGrammarCounters.increment(.armed)
 
         let token = generation.value
         let delay = UInt64(max(400, cfg.autoGrammarIdleMs)) * 1_000_000
         idleTask?.cancel()
-        idleTask = Task { @MainActor [weak self, weak client] in
+        // Hold the IMK client strongly for the short idle window: IMK may hand out a
+        // per-event proxy, and a weak reference can be gone by the time the timer fires.
+        idleTask = Task { @MainActor [weak self, client] in
             try? await Task.sleep(nanoseconds: delay)
-            guard !Task.isCancelled, let self, let client, self.generation.isCurrent(token) else { return }
+            guard let self else { return }
+            guard !Task.isCancelled, self.generation.isCurrent(token) else {
+                AutoGrammarCounters.increment(.staleIdle)
+                return
+            }
             self.fire(client: client, bundleID: bundleID, token: token, present: present)
         }
     }
@@ -160,18 +173,23 @@ final class AutoGrammarController {
         token: UInt64,
         present: @escaping ([Completion]) -> Void
     ) {
+        AutoGrammarCounters.increment(.fired)
         // Never compete with Rewrite or an open candidate list.
-        guard !RewriteController.shared.isActive, !CandidatesPanel.shared.isShowing else { return }
+        guard !RewriteController.shared.isActive, !CandidatesPanel.shared.isShowing else {
+            AutoGrammarCounters.increment(.skipBusy)
+            return
+        }
         let cfg = RewriteStore.shared.config
 
         // 1. Checks that need no text — Secure Input is checked before ANY host read.
-        if AutoGrammarGate.preRead(
+        if let skip = AutoGrammarGate.preRead(
             config: cfg,
             bundleID: bundleID,
             secureInput: IsSecureEventInputEnabled(),
             aiReady: AISuggester.shared.isReady
-        ) != nil {
+        ) {
             AutoGrammarCounters.increment(.skippedGuard)
+            AutoGrammarCounters.increment(AutoGrammarCounters.skipKey(skip))
             return
         }
 
@@ -198,19 +216,21 @@ final class AutoGrammarController {
         let range = NSRange(location: windowStart + extracted.utf16Offset, length: extracted.utf16Length)
 
         // 3. Text checks (block reasons, Romanized) + rate limit.
-        guard AutoGrammarGate.evaluate(
+        if case .skip(let skip) = AutoGrammarGate.evaluate(
             config: cfg,
             bundleID: bundleID,
             secureInput: IsSecureEventInputEnabled(),
             aiReady: true,
             sentence: sentence
-        ) == .send else {
+        ) {
             AutoGrammarCounters.increment(.skippedGuard)
+            AutoGrammarCounters.increment(AutoGrammarCounters.skipKey(skip))
             return
         }
         limiter.maxPerMinute = cfg.autoGrammarMaxPerMinute
         guard limiter.tryAcquire(now: Date()) else {
             AutoGrammarCounters.increment(.skippedGuard)
+            AutoGrammarCounters.increment(.skipRateLimited)
             return
         }
 
@@ -224,7 +244,7 @@ final class AutoGrammarController {
         AutoGrammarCounters.increment(.sent)
         setActivityBadge()
         requestTask?.cancel()
-        requestTask = Task { @MainActor [weak self, weak client] in
+        requestTask = Task { @MainActor [weak self, client] in
             let outcome = await AISuggester.requestRawTextDetailed(
                 cfg: aiConfig,
                 prompt: prompt,
@@ -233,7 +253,10 @@ final class AutoGrammarController {
             )
             guard let self else { return }
             self.clearActivityBadge()
-            guard !Task.isCancelled, self.generation.isCurrent(token), let client else { return }
+            guard !Task.isCancelled, self.generation.isCurrent(token) else {
+                AutoGrammarCounters.increment(.staleIdle)
+                return
+            }
 
             let raw: String
             switch outcome {
@@ -266,8 +289,12 @@ final class AutoGrammarController {
                 AutoGrammarCounters.increment(.abortedRead)
                 return
             }
-            guard !RewriteController.shared.isActive, !CandidatesPanel.shared.isShowing else { return }
+            guard !RewriteController.shared.isActive, !CandidatesPanel.shared.isShowing else {
+                AutoGrammarCounters.increment(.skipBusy)
+                return
+            }
 
+            AutoGrammarCounters.increment(.shown)
             self.pending = Pending(sentence: sentence, range: range, corrected: restored, bundleID: bundleID)
             present([.autoGrammar(restored)])
         }

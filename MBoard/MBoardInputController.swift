@@ -1067,8 +1067,8 @@ final class MBoardInputController: IMKInputController {
     /// After a sentence terminator: arm the idle trigger. All checks (opt-in, allowed app,
     /// Secure Input, block reasons, rate limit) happen inside `AutoGrammarController`.
     private func scheduleAutoGrammar(for client: IMKTextInput & NSObjectProtocol) {
-        AutoGrammarController.shared.sentenceTerminatorTyped(client: client) { [weak self, weak client] items in
-            guard let self, let client else { return }
+        AutoGrammarController.shared.sentenceTerminatorTyped(client: client) { [weak self, client] items in
+            guard let self else { return }
             let caret = self.caretScreenRect(from: client, markedLength: 0)
             CandidatesPanel.shared.show(items, near: caret)
         }
