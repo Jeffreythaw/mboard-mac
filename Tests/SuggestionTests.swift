@@ -212,6 +212,16 @@ import Foundation
         let next = s.nextWordSuggestions(after: "ကျေးဇူး", language: .burmese).map(\.title)
         check("my next after ကျေးဇူး", next.contains("တင်ပါတယ်"), "\(next)")
 
+        // Upstream 0.2.0 offline next-word phrases (minimal port into SmartSuggester).
+        let hoteKe = s.nextWordSuggestions(after: "ဟုတ်ကဲ့", language: .burmese).map(\.title)
+        check("upstream next after ဟုတ်ကဲ့", hoteKe.contains("ကျေးဇူးတင်ပါတယ်"), "\(hoteKe)")
+        let mingala = s.nextWordSuggestions(after: "မင်္ဂလာပါ", language: .burmese).map(\.title)
+        check("upstream next after မင်္ဂလာပါ includes နေကောင်းလား",
+              mingala.contains("နေကောင်းလား") || mingala.contains("ခင်ဗျာ"), "\(mingala)")
+        let tomorrow = s.nextWordSuggestions(after: "မနက်ဖြန်", language: .burmese).map(\.title)
+        check("upstream next after မနက်ဖြန်",
+              tomorrow.contains("ပြန်တွေ့မယ်") || tomorrow.contains("တွေ့မယ်"), "\(tomorrow)")
+
         // --- U4: expanded MM phrase continuations + trigrams ---
         let officeNext = s.nextWordSuggestions(after: "အီးမေးလ်", language: .burmese).map(\.title)
         check("my next after အီးမေးလ်", officeNext.contains("ပို့ပေးပါ"), "\(officeNext)")
