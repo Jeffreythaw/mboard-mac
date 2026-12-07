@@ -340,7 +340,8 @@ final class RewriteController {
             for (tone, text) in collapsed {
                 guard RewriteMasking.isAcceptableVariant(text, sourceMasked: maskResult.masked) else {
                     if RewriteMasking.looksLikeZawgyi(text)
-                        || RewriteMasking.exceedsRunawayLength(text, sourceMasked: maskResult.masked) {
+                        || RewriteMasking.exceedsRunawayLength(text, sourceMasked: maskResult.masked)
+                        || !RewriteMasking.keepsKeyTerms(text, source: maskResult.masked) {
                         rejectedBadResponse = true
                     }
                     continue

@@ -185,11 +185,77 @@ enum RewriteMasking {
         return variant.unicodeScalars.count > sourceCount * 3
     }
 
+    // MARK: Key-term preservation
+
+    /// Groups of interchangeable words. If the source contains any member of a group,
+    /// a variant must contain at least one member too (e.g. "yesterday" may not vanish,
+    /// "tmrw" may become "tomorrow", "asap" may become "as soon as possible").
+    /// English members match whole words, case-insensitively; Myanmar members match as substrings.
+    static let keyTermGroups: [[String]] = [
+        ["yesterday", "ystd", "မနေ့က", "မနေ့"],
+        ["today", "tdy", "ဒီနေ့", "ယနေ့"],
+        ["tomorrow", "tmr", "tmrw", "tmw", "tomoro", "မနက်ဖြန်", "နက်ဖြန်"],
+        ["tonight", "tonite", "ဒီည", "ယနေ့ည"],
+        ["morning", "morn", "မနက်", "နံနက်"],
+        ["afternoon", "arvo", "နေ့လည်"],
+        ["evening", "ညနေ"],
+        ["week", "weekend", "wk", "ပတ်"],
+        ["month", "လ"],
+        ["asap", "as soon as possible", "soon", "immediately", "urgently", "အမြန်", "မြန်မြန်"],
+        ["monday", "mon"], ["tuesday", "tue", "tues"], ["wednesday", "wed"], ["thursday", "thu", "thur", "thurs"],
+        ["friday", "fri"], ["saturday", "sat"], ["sunday", "sun"],
+        ["january", "jan"], ["february", "feb"], ["march", "mar"], ["april", "apr"], ["june", "jun"],
+        ["july", "jul"], ["august", "aug"], ["september", "sep", "sept"], ["october", "oct"],
+        ["november", "nov"], ["december", "dec"],
+        // English negation must survive a rewrite (meaning flips otherwise).
+        ["not", "n't", "never", "no", "cannot", "unable", "without", "none", "nothing", "nobody", "neither", "nor",
+         "cant", "dont", "didnt", "doesnt", "wont", "isnt", "wasnt", "arent", "werent", "couldnt", "shouldnt", "wouldnt", "havent", "hasnt", "hadnt"],
+    ]
+
+    /// Myanmar-group members that are too short to match safely as substrings on their own.
+    private static let ambiguousMyanmarMembers: Set<String> = ["လ", "ပတ်", "မနက်"]
+
+    private static func isMyanmar(_ s: String) -> Bool {
+        s.unicodeScalars.contains { (0x1000...0x109F).contains($0.value) }
+    }
+
+    private static func contains(_ text: String, member: String, lowercased: String) -> Bool {
+        if isMyanmar(member) { return text.contains(member) }
+        if member == "n't" { return lowercased.contains("n't") || lowercased.contains("n’t") }
+        let escaped = NSRegularExpression.escapedPattern(for: member)
+        return lowercased.range(of: "(?<![a-z])\(escaped)(?![a-z])", options: .regularExpression) != nil
+    }
+
+    /// Groups the source uses (ignoring ambiguous short Myanmar members as triggers).
+    static func keyTermGroupsPresent(in source: String) -> [Int] {
+        let lower = source.lowercased()
+        var hits: [Int] = []
+        for (i, group) in keyTermGroups.enumerated() {
+            let triggered = group.contains { member in
+                if ambiguousMyanmarMembers.contains(member) { return false }
+                return contains(source, member: member, lowercased: lower)
+            }
+            if triggered { hits.append(i) }
+        }
+        return hits
+    }
+
+    /// True when every key-term group in the source is still represented in the variant.
+    static func keepsKeyTerms(_ variant: String, source: String) -> Bool {
+        let lower = variant.lowercased()
+        for i in keyTermGroupsPresent(in: source) {
+            let ok = keyTermGroups[i].contains { contains(variant, member: $0, lowercased: lower) }
+            if !ok { return false }
+        }
+        return true
+    }
+
     /// Combined accept gate used before unmask/insert.
     static func isAcceptableVariant(_ variant: String, sourceMasked: String) -> Bool {
         guard passesBidirectionalCheck(variant: variant, sourceMasked: sourceMasked) else { return false }
         guard !looksLikeZawgyi(variant) else { return false }
         guard !exceedsRunawayLength(variant, sourceMasked: sourceMasked) else { return false }
+        guard keepsKeyTerms(variant, source: sourceMasked) else { return false }
         return true
     }
 
