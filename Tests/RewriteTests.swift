@@ -855,6 +855,38 @@ import Foundation
             }
         }
 
+        // --- Key-term preservation (words a rewrite must not drop) ---
+        do {
+            check("keyterm: yesterday dropped → reject",
+                  !RewriteMasking.keepsKeyTerms("I have sent the file", source: "i has send the file yesterday"))
+            check("keyterm: yesterday kept → ok",
+                  RewriteMasking.keepsKeyTerms("I sent the file yesterday.", source: "i has send the file yesterday"))
+            check("keyterm: tmrw → tomorrow ok",
+                  RewriteMasking.keepsKeyTerms("I will come tomorrow.", source: "i come tmrw"))
+            check("keyterm: asap → as soon as possible ok",
+                  RewriteMasking.keepsKeyTerms("Could you send it as soon as possible?", source: "can u send it asap"))
+            check("keyterm: negation dropped → reject",
+                  !RewriteMasking.keepsKeyTerms("I can come tomorrow.", source: "i cant come tomorrow"))
+            check("keyterm: cant → cannot ok",
+                  RewriteMasking.keepsKeyTerms("I cannot come tomorrow.", source: "i cant come tomorrow"))
+            check("keyterm: don't kept ok",
+                  RewriteMasking.keepsKeyTerms("Please don't be late.", source: "dont be late"))
+            check("keyterm: 'no' as word only",
+                  RewriteMasking.keepsKeyTerms("I know the answer.", source: "i know the answer"))
+            check("keyterm: Myanmar yesterday dropped → reject",
+                  !RewriteMasking.keepsKeyTerms("ဖိုင်ကို ပို့ပြီးပါပြီ။", source: "မနေ့က ဖိုင်ပို့ပြီးပြီ"))
+            check("keyterm: Myanmar yesterday kept → ok",
+                  RewriteMasking.keepsKeyTerms("မနေ့က ဖိုင်ကို ပို့ပြီးပါပြီ။", source: "မနေ့က ဖိုင်ပို့ပြီးပြီ"))
+            check("keyterm: Myanmar tomorrow kept",
+                  RewriteMasking.keepsKeyTerms("မနက်ဖြန် {T1} လောက် ရောက်ပါမယ်။", source: "မနက်ဖြန် {T1} လောက်ရောက်မယ်နော်"))
+            check("keyterm: short Myanmar ambiguous words don't trigger",
+                  RewriteMasking.keepsKeyTerms("ကျေးဇူးတင်ပါတယ်။", source: "ကျေးဇူးပဲ လ"))
+            check("keyterm: wired into isAcceptableVariant",
+                  !RewriteMasking.isAcceptableVariant("I have sent the file", sourceMasked: "i has send the file yesterday"))
+            check("keyterm: no key terms → unaffected",
+                  RewriteMasking.keepsKeyTerms("Thank you very much.", source: "thx a lot"))
+        }
+
         precondition(fails == 0, "\(fails) rewrite test(s) failed")
         print("All rewrite tests passed")
     }

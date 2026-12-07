@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Rewrite / Auto Grammar keep key words.** A variant is rejected when it drops a time/date word the draft used (yesterday, today, tomorrow/tmrw, tonight, weekdays, months, asap, and Myanmar မနေ့က, ဒီနေ့, မနက်ဖြန်, ညနေ …) or drops an English negation (not, can't/cant, never …). Synonyms count (tmrw → tomorrow, asap → as soon as possible). Fixes Professional rewrites like "i has send the file yesterday" → "I have sent the file".
+
 ## 0.5.2
 
 - **Auto Grammar fixes as you type (opt-in).** No sentence-ending punctuation needed: after you stop typing for `autoGrammarIdleMs` (now 2000 ms) in an allowed app, the sentence at the caret is checked. New `autoGrammarApply` (default `auto`): the correction replaces your text automatically and a short notice shows **⌃⌥Z to undo** (uses `undoRewriteHotkey`); `suggest` keeps the previous one-row + Tab behaviour. Menu: **Fix Automatically (⌃⌥Z to undo)**.
