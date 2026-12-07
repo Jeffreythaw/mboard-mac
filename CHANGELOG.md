@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 0.5.3
+
+- README describes Auto Grammar 0.5.2 behaviour; Gemini free-key privacy note finalised.
 - **Rewrite / Auto Grammar keep key words.** A variant is rejected when it drops a time/date word the draft used (yesterday, today, tomorrow/tmrw, tonight, weekdays, months, asap, and Myanmar မနေ့က, ဒီနေ့, မနက်ဖြန်, ညနေ …) or drops an English negation (not, can't/cant, never …). Synonyms count (tmrw → tomorrow, asap → as soon as possible). Fixes Professional rewrites like "i has send the file yesterday" → "I have sent the file".
 
 ## 0.5.2
