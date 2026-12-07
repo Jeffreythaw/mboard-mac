@@ -34,7 +34,7 @@
 
 - The prompt (fixed text) and **one masked sentence** (≤ `maxSourceScalars`, default 500 Unicode scalars).
 - Not sent: the rest of the document, the clipboard, the app name or bundle id, learned words, style profile.
-- Provider terms apply. On Gemini's free/unpaid quota, Google's terms allow submitted text to be used to improve its products and reviewed by humans; billing-enabled keys are not used that way. *(README sentence marked "pending owner confirmation".)*
+- Provider terms apply. On Gemini's free/unpaid quota, Google's terms allow submitted text to be used to improve its products and reviewed by humans; billing-enabled keys are not used that way.
 
 ## 4. Config (`rewrite-config.json`, all optional)
 
