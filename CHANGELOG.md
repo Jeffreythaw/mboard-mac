@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **In-app updates keep MBoard enabled.** Before installing, the updater records which MBoard input sources are on; the new build re-registers itself on first launch and re-enables only those (never selects a source, never touches ones you had turned off). No more manual re-enable in System Settings after an in-app update.
+- **⌃⌥P HostProbe is Debug-only.** The host-matrix spike hotkey no longer ships in Release builds, so ⌃⌥P reaches the app you are typing in.
+
 ## 0.5.3
 
 - README describes Auto Grammar 0.5.2 behaviour; Gemini free-key privacy note finalised.

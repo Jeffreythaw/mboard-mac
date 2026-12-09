@@ -77,6 +77,7 @@ TARGETS = [
     ("scripts/install-latest.sh", re.compile(r'"([A-Za-z0-9_.-]+)\.inputmethod\.MBoard(?:\.(?:Burmese|English))?"')),
     ("release.sh", re.compile(r'([A-Za-z0-9_.-]+)\.inputmethod\.MBoard')),
     ("scripts/build-pkg.sh", re.compile(r'--identifier\s+"([A-Za-z0-9_.-]+)\.inputmethod\.MBoard\.pkg"')),
+    ("MBoard/PostUpdateRegistrar.swift", re.compile(r'"([A-Za-z0-9_.-]+)\.inputmethod\.MBoard(?:\.(?:Burmese|English))?"')),
     ("tools/mboard-register.swift", re.compile(r'"([A-Za-z0-9_.-]+)\.inputmethod\.MBoard(?:\.(?:Burmese|English))?"')),
 ]
 

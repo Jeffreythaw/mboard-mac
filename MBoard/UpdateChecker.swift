@@ -474,6 +474,9 @@ final class UpdateChecker {
         fi
         """
 
+        // Ask the new build to re-register / re-enable the input source on its first launch.
+        await MainActor.run { PostUpdateRegistrar.markPending() }
+
         let helper = Process()
         helper.executableURL = URL(fileURLWithPath: "/bin/zsh")
         helper.arguments = ["-c", script]
