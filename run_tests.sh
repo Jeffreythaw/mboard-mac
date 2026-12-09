@@ -17,8 +17,8 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 0
 fi
 swiftc -framework Carbon $B/PyidaungsuKeyMap.swift $CORE Tests/TypingTests.swift -o build/tests/typing
-swiftc -framework AppKit -framework CryptoKit $B/SmartSuggester.swift $B/AISuggester.swift $B/AIUserLearner.swift $B/UpdateChecker.swift $CORE Tests/SuggestionTests.swift -o build/tests/suggest
-swiftc -framework AppKit $B/SmartSuggester.swift $B/AISuggester.swift $B/AIUserLearner.swift $CORE Tests/LearningTests.swift -o build/tests/learning
+swiftc -framework AppKit -framework CryptoKit $B/SmartSuggester.swift $B/AISuggester.swift $B/AIKeyStore.swift $B/AIUserLearner.swift $B/UpdateChecker.swift $CORE Tests/SuggestionTests.swift -o build/tests/suggest
+swiftc -framework AppKit $B/SmartSuggester.swift $B/AISuggester.swift $B/AIKeyStore.swift $B/AIUserLearner.swift $CORE Tests/LearningTests.swift -o build/tests/learning
 swiftc $CORE Tests/ArithmeticSuggestionTests.swift -o build/tests/arithmetic
 # BurmeseWords.txt is loaded from Bundle.main, which for a bare tool is the binary folder
 cp $B/Resources/BurmeseWords.txt build/tests/

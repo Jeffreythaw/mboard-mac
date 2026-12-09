@@ -8,6 +8,8 @@ struct AIConfig: Codable {
     var apiKey: String
     var apiKeys: [String]?    // optional multi-key pool (e.g. 3 Gemini keys for quota rotation)
     var baseURL: String       // used when provider == "openai-compatible"
+    /// Informational only: tells someone reading ai-config.json where the keys went.
+    var keyStorage: String? = nil
 
     var resolvedAPIKeys: [String] {
         AIKeyPool.resolveKeys(apiKey: apiKey, apiKeys: apiKeys)
@@ -126,6 +128,26 @@ final class AISuggester {
         // Keep local key file owner-only even if an older install wrote 0644.
         AIUserLearner.ensurePrivateFilePermissions(at: configURL)
         var dirty = false
+        // Keys pasted into the file move to the Keychain and are blanked on disk.
+        let fileKeys = cfg.resolvedAPIKeys
+        var keys = fileKeys
+        if AIKeyStore.isAvailable {
+            if !fileKeys.isEmpty {
+                if AIKeyStore.save(fileKeys) {
+                    var onDisk = cfg
+                    onDisk.apiKey = ""
+                    onDisk.apiKeys = ["", "", ""]
+                    onDisk.keyStorage = Self.keychainNote
+                    saveConfig(onDisk)
+                    cfg.keyStorage = Self.keychainNote
+                }
+            } else {
+                keys = AIKeyStore.load()
+            }
+        }
+        // In-memory config carries the keys; never write this copy to disk as-is.
+        cfg.apiKey = ""
+        cfg.apiKeys = keys
         if !cfg.enabled && cfg.hasAPIKey && !UserDefaults.standard.bool(forKey: "aiExplicitlyDisabled") {
             cfg.enabled = true
             dirty = true
@@ -134,12 +156,41 @@ final class AISuggester {
             cfg.model = Self.defaultGeminiModel
             dirty = true
         }
-        if dirty { saveConfig(cfg) }
+        if dirty {
+            var onDisk = cfg
+            if AIKeyStore.isAvailable && !keys.isEmpty {
+                onDisk.apiKeys = ["", "", ""]
+                onDisk.keyStorage = Self.keychainNote
+            }
+            saveConfig(onDisk)
+        }
         return cfg
     }
 
+    static let keychainNote = "Your API keys are saved in macOS Keychain (MBoard AI API keys). Paste new keys into apiKey/apiKeys to replace them; use the menu item Remove AI Keys from Keychain to delete them."
+
+    /// Deletes Keychain keys and switches AI off.
+    func removeStoredKeys() {
+        AIKeyStore.clear()
+        guard let data = try? Data(contentsOf: configURL),
+              var cfg = try? JSONDecoder().decode(AIConfig.self, from: data) else { return }
+        cfg.apiKey = ""
+        cfg.apiKeys = ["", "", ""]
+        cfg.keyStorage = nil
+        cfg.enabled = false
+        saveConfig(cfg)
+    }
+
     func saveConfig(_ cfg: AIConfig) {
-        AIUserLearner.writePrivateJSON(cfg, to: configURL)
+        var onDisk = cfg
+        // Never write Keychain-held keys back to plaintext (e.g. menu toggles save a loaded config).
+        if AIKeyStore.isAvailable, !cfg.resolvedAPIKeys.isEmpty,
+           cfg.resolvedAPIKeys == AIKeyStore.load() {
+            onDisk.apiKey = ""
+            onDisk.apiKeys = ["", "", ""]
+            onDisk.keyStorage = Self.keychainNote
+        }
+        AIUserLearner.writePrivateJSON(onDisk, to: configURL)
     }
 
     var isReady: Bool {

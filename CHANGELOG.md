@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **AI keys live in Keychain.** Keys you paste into `ai-config.json` (Configure AI Key…) are moved into the login Keychain (item "MBoard AI API keys") on the next load and blanked in the file; the file gets a `keyStorage` note. Keys are read once and cached, so typing never hits the Keychain. New menu item **Remove AI Keys from Keychain**. Because MBoard is ad-hoc signed, macOS may ask once after an update whether MBoard can read the item — choose **Always Allow**.
+
 ## 0.5.3
 
 - README describes Auto Grammar 0.5.2 behaviour; Gemini free-key privacy note finalised.

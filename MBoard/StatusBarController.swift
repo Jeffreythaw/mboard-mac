@@ -529,6 +529,11 @@ final class StatusBarController: NSObject {
         cfgItem.target = self
         m.addItem(cfgItem)
 
+        let removeKeysItem = NSMenuItem(title: "Remove AI Keys from Keychain", action: #selector(handleRemoveAIKeys), keyEquivalent: "")
+        removeKeysItem.target = self
+        removeKeysItem.isEnabled = AISuggester.shared.loadConfig().hasAPIKey
+        m.addItem(removeKeysItem)
+
         m.addItem(.separator())
 
         let animItem = NSMenuItem(title: "Animated Keyboard Icon", action: #selector(handleToggleAnimation), keyEquivalent: "")
@@ -620,6 +625,10 @@ final class StatusBarController: NSObject {
 
     @objc private func handleOpenAIConfig() {
         onOpenAIConfig?()
+    }
+
+    @objc private func handleRemoveAIKeys() {
+        AISuggester.shared.removeStoredKeys()
     }
 
     @objc private func handleRewrite() {
