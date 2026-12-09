@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Swift 6 language mode.** The app target now builds in Swift 6 with complete concurrency checking (162 warnings fixed, 0 left). IMK overrides (`activateServer`, `deactivateServer`, `commitComposition`, `setValue`, `handle`, `menu`) hop onto the main actor with `MainActor.assumeIsolated`, since IMK always calls them on the main thread; `LearnedWordStore.update` takes a `@Sendable` closure.
+
 ## 0.5.3
 
 - README describes Auto Grammar 0.5.2 behaviour; Gemini free-key privacy note finalised.
