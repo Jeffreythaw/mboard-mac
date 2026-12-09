@@ -50,6 +50,8 @@ enum EnglishAutocorrect {
         }
 
         if isKnownWord(word) || isKnownWord(word.lowercased()) { return nil }
+        // Chat shorthand is intentional; Auto Grammar expands it at sentence level.
+        if chatShorthand.contains(word.lowercased()) { return nil }
         guard word.count >= 3, let guess = spellGuess(word) else { return nil }
         let g = guess.lowercased(), w = word.lowercased()
         guard g != w, !guess.contains(" "), guess.allSatisfy({ $0.isLetter || $0 == "'" || $0 == "’" }) else { return nil }
@@ -58,6 +60,13 @@ enum EnglishAutocorrect {
         guard editDistance(w, g) <= maxEdits else { return nil }
         return matchCase(guess, like: word)
     }
+
+    static let chatShorthand: Set<String> = [
+        "thx", "tks", "pls", "plz", "btw", "lol", "omg", "idk", "imo", "tmr", "tmrw", "tdy",
+        "ystd", "asap", "fyi", "brb", "np", "ty", "ok", "okk", "kk", "msg", "pic", "pics",
+        "bcz", "bcos", "coz", "cuz", "wanna", "gonna", "gotta", "lemme", "dunno", "yeah", "yep",
+        "nope", "hmm", "haha", "hehe", "ppl", "abt", "rgds", "pax", "eta", "etd", "wfh", "ooo",
+    ]
 
     /// "Teh" → "The", "teh" → "the". Guesses that carry their own capitals (proper nouns) keep them.
     static func matchCase(_ correction: String, like typed: String) -> String {
