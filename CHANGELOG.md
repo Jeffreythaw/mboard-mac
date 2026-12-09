@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **Swift 6 language mode.** The app target now builds in Swift 6 with complete concurrency checking (162 warnings fixed, 0 left). IMK overrides (`activateServer`, `deactivateServer`, `commitComposition`, `setValue`, `handle`, `menu`) hop onto the main actor with `MainActor.assumeIsolated`, since IMK always calls them on the main thread; `LearnedWordStore.update` takes a `@Sendable` closure.
+- **English autocorrect as you type.** When you finish a word (Space, Return or `. , ! ? ; : ) "`), MBoard fixes it on the spot, offline: the curated office/engineering typo list (`teh` → the, `recieve` → receive), unambiguous contractions (`dont` → don't, `im` → I'm), `i` → I, and the macOS spelling dictionary's autocorrection (max 1 edit for ≤4-letter words, 2 otherwise; single words only). Acronyms (HVAC), inner capitals (iPhone) and your learned words are left alone. **Backspace right after** restores what you typed and MBoard stops correcting that word for the session. Secure Input fields are skipped. Menu: **Auto-correct Spelling (English)** (on by default). Works together with Auto Grammar, which then gets already-corrected words for its sentence-level fix.
+- Auto Grammar: two new numeric counters, `skipMidText` and `skipShort`, so silent non-sends can be told apart.
 
 ## 0.5.3
 
