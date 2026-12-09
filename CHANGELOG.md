@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **Signed in-app updates (Ed25519).** When `MBoardUpdatePublicKey` is set in Info.plist, the updater requires a valid `*.zip.sig` made with the owner's private key before it unzips anything; missing or bad signatures abort the install. Release workflow / `release.sh` sign with the `MBOARD_UPDATE_PRIVATE_KEY` secret and refuse to publish if the key is missing. Setup: `docs/update-signing.md`. Empty key keeps today's SHA-256-only behaviour.
+- **English autocorrect as you type.** When you finish a word (Space, Return or `. , ! ? ; : ) "`), MBoard fixes it on the spot, offline: the curated office/engineering typo list (`teh` → the, `recieve` → receive), unambiguous contractions (`dont` → don't, `im` → I'm), `i` → I, and the macOS spelling dictionary's autocorrection (max 1 edit for ≤4-letter words, 2 otherwise; single words only). Acronyms (HVAC), inner capitals (iPhone) and your learned words are left alone. **Backspace right after** restores what you typed and MBoard stops correcting that word for the session. Secure Input fields are skipped. Menu: **Auto-correct Spelling (English)** (on by default). Works together with Auto Grammar, which then gets already-corrected words for its sentence-level fix.
+- Auto Grammar: two new numeric counters, `skipMidText` and `skipShort`, so silent non-sends can be told apart.
 
 ## 0.5.3
 

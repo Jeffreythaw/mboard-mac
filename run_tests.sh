@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ./scripts/check-naming.sh
 B=MBoard
-CORE=($B/Core/AccentRole.swift $B/Core/RewriteActivity.swift $B/Core/KeyboardIconAnimation.swift $B/Core/AIKeyPool.swift $B/Core/BurmeseComposition.swift $B/Core/Completions.swift $B/Core/KeyboardLayout.swift $B/Core/LearnedWords.swift $B/Core/TextReplacements.swift $B/Core/ArithmeticSuggestion.swift $B/Core/RewriteMasking.swift $B/Core/RewriteSecretGuard.swift $B/Core/RewritePrompt.swift $B/Core/RewriteConfig.swift $B/Core/RewriteResponse.swift $B/Core/AutoGrammar.swift $B/Core/UpdateSignature.swift)
+CORE=($B/Core/AccentRole.swift $B/Core/RewriteActivity.swift $B/Core/KeyboardIconAnimation.swift $B/Core/AIKeyPool.swift $B/Core/BurmeseComposition.swift $B/Core/Completions.swift $B/Core/KeyboardLayout.swift $B/Core/LearnedWords.swift $B/Core/TextReplacements.swift $B/Core/ArithmeticSuggestion.swift $B/Core/RewriteMasking.swift $B/Core/RewriteSecretGuard.swift $B/Core/RewritePrompt.swift $B/Core/RewriteConfig.swift $B/Core/RewriteResponse.swift $B/Core/AutoGrammar.swift $B/Core/UpdateSignature.swift $B/Core/EnglishAutocorrect.swift)
 mkdir -p build/tests
 # Foundation-only rewrite suite (runs on Linux CI agents without AppKit)
 swiftc $B/Core/AccentRole.swift $B/Core/RewriteActivity.swift $B/Core/KeyboardIconAnimation.swift $B/Core/AIKeyPool.swift $B/Core/RewriteMasking.swift $B/Core/RewriteSecretGuard.swift $B/Core/RewritePrompt.swift $B/Core/RewriteConfig.swift $B/Core/RewriteResponse.swift Tests/RewriteTests.swift -o build/tests/rewrite
@@ -21,6 +21,7 @@ swiftc -framework AppKit -framework CryptoKit $B/SmartSuggester.swift $B/AISugge
 swiftc -framework AppKit $B/SmartSuggester.swift $B/AISuggester.swift $B/AIUserLearner.swift $CORE Tests/LearningTests.swift -o build/tests/learning
 swiftc $CORE Tests/ArithmeticSuggestionTests.swift -o build/tests/arithmetic
 swiftc -framework CryptoKit $B/Core/UpdateSignature.swift Tests/UpdateSignatureTests.swift -o build/tests/updatesig
+swiftc $CORE Tests/EnglishAutocorrectTests.swift -o build/tests/autocorrect
 # BurmeseWords.txt is loaded from Bundle.main, which for a bare tool is the binary folder
 cp $B/Resources/BurmeseWords.txt build/tests/
 ./build/tests/typing
@@ -28,3 +29,4 @@ cp $B/Resources/BurmeseWords.txt build/tests/
 ./build/tests/learning
 ./build/tests/arithmetic
 ./build/tests/updatesig
+./build/tests/autocorrect
