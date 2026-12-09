@@ -26,6 +26,10 @@ final class MBoardInputController: IMKInputController {
     private weak var lastClient: (IMKTextInput & NSObjectProtocol)?
     private var learnedBurmese: [String] = []
     private var learnedEnglish: [String] = []
+    /// Last word-level autocorrection; an immediate Backspace restores the typed word.
+    private var autocorrectUndo: EnglishAutocorrectUndo?
+    /// Words the user reverted this session: never autocorrect them again.
+    private var autocorrectRejected: Set<String> = []
     /// Intentional spellings from `LearnedWords.Ranking.personalCase` (EN only).
     private var learnedEnglishCase: [String: String] = [:]
 
@@ -295,6 +299,13 @@ final class MBoardInputController: IMKInputController {
     ) -> Bool {
         AISuggester.shared.cancelPending()
 
+        // Backspace right after an autocorrection puts the typed word back (like macOS).
+        let undo = autocorrectUndo
+        autocorrectUndo = nil
+        if keyCode == kVK_Delete, let undo, revertAutocorrect(undo, client: client) {
+            return true
+        }
+
         if keyCode == kVK_Delete {
             if !englishWord.isEmpty {
                 englishWord.removeLast()
@@ -313,10 +324,12 @@ final class MBoardInputController: IMKInputController {
             CandidatesPanel.shared.hide()
             return false
         case kVK_Space:
+            autocorrectEnglishWord(client: client)
             finalizeTypedEnglishWord()
             scheduleEnglishNextWordCandidates(for: client)
             return false
         case kVK_Return, kVK_ANSI_KeypadEnter:
+            autocorrectEnglishWord(client: client)
             finalizeTypedEnglishWord()
             clearPreviousWordContext()
             CandidatesPanel.shared.hide()
@@ -339,6 +352,9 @@ final class MBoardInputController: IMKInputController {
             englishWord.append(ch)
             scheduleEnglishCandidates(for: client)
         } else {
+            if ".,!?;:)\"".contains(ch) {
+                autocorrectEnglishWord(client: client)
+            }
             finalizeTypedEnglishWord()
             clearPreviousWordContext()
             CandidatesPanel.shared.hide()
@@ -348,6 +364,51 @@ final class MBoardInputController: IMKInputController {
             }
         }
         return false
+    }
+
+    /// Word-level autocorrect when a word is finished (space, Return, punctuation). The host has
+    /// already inserted the word; the separator is inserted after we return false. Replaces the
+    /// word only when the host still shows exactly it right before the caret.
+    private func autocorrectEnglishWord(client: IMKTextInput & NSObjectProtocol) {
+        guard EnglishAutocorrect.isEnabled, !englishWord.isEmpty, !IsSecureEventInputEnabled() else { return }
+        let typed = englishWord
+        let learned = Set(learnedEnglish.map { $0.lowercased() })
+        guard let fixed = EnglishAutocorrect.correction(
+            for: typed,
+            isRejected: { [autocorrectRejected] w in autocorrectRejected.contains(w) },
+            isKnownWord: { learned.contains($0.lowercased()) },
+            spellGuess: { SmartSuggester.shared.englishAutocorrectGuess(for: $0) }
+        ), fixed != typed else { return }
+
+        let sel = client.selectedRange()
+        let len = (typed as NSString).length
+        guard sel.location != NSNotFound, sel.length == 0, sel.location >= len else { return }
+        let range = NSRange(location: sel.location - len, length: len)
+        guard client.attributedSubstring(from: range)?.string == typed else { return }
+        if range.location > 0,
+           let before = client.attributedSubstring(from: NSRange(location: range.location - 1, length: 1))?.string,
+           let c = before.first, c.isLetter || c.isNumber {
+            return  // not a whole word in the host (we missed the start)
+        }
+        client.insertText(fixed, replacementRange: range)
+        englishWord = fixed
+        autocorrectUndo = EnglishAutocorrectUndo(original: typed, corrected: fixed, location: range.location)
+    }
+
+    /// Backspace straight after an autocorrection: restore the typed word (and drop the
+    /// separator, as the Backspace would have). Returns false if the host text no longer matches.
+    private func revertAutocorrect(_ undo: EnglishAutocorrectUndo, client: IMKTextInput & NSObjectProtocol) -> Bool {
+        let sel = client.selectedRange()
+        let correctedLen = (undo.corrected as NSString).length
+        guard sel.location != NSNotFound, sel.length == 0,
+              sel.location == undo.location + correctedLen + 1,
+              let host = client.attributedSubstring(from: NSRange(location: undo.location, length: correctedLen))?.string,
+              host == undo.corrected else { return false }
+        client.insertText(undo.original, replacementRange: NSRange(location: undo.location, length: correctedLen + 1))
+        autocorrectRejected.insert(undo.original.lowercased())
+        resetBuffers(keepPreviousWord: false)
+        CandidatesPanel.shared.hide()
+        return true
     }
 
     /// Drop sentence-level predecessor context (incl. U4 antecedent) and re-rank learned caches.
