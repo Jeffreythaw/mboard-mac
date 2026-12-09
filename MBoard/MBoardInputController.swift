@@ -45,7 +45,8 @@ final class MBoardInputController: IMKInputController {
         // IMK calls input controllers on the main thread; the overrides are nonisolated
         // because IMKInputController is not annotated, so hop into the main actor explicitly.
         nonisolated(unsafe) let sender = sender
-        MainActor.assumeIsolated { self.activateServerOnMain(sender) }
+        nonisolated(unsafe) let this = self
+        MainActor.assumeIsolated { this.activateServerOnMain(sender) }
     }
 
     private func activateServerOnMain(_ sender: Any?) {
@@ -78,7 +79,8 @@ final class MBoardInputController: IMKInputController {
 
     override func deactivateServer(_ sender: Any!) {
         nonisolated(unsafe) let sender = sender
-        MainActor.assumeIsolated { self.deactivateServerOnMain(sender) }
+        nonisolated(unsafe) let this = self
+        MainActor.assumeIsolated { this.deactivateServerOnMain(sender) }
         super.deactivateServer(sender)
     }
 
@@ -96,7 +98,8 @@ final class MBoardInputController: IMKInputController {
 
     override func commitComposition(_ sender: Any!) {
         nonisolated(unsafe) let sender = sender
-        MainActor.assumeIsolated { self.commitCompositionOnMain(sender) }
+        nonisolated(unsafe) let this = self
+        MainActor.assumeIsolated { this.commitCompositionOnMain(sender) }
     }
 
     private func commitCompositionOnMain(_ sender: Any?) {
@@ -116,13 +119,15 @@ final class MBoardInputController: IMKInputController {
         guard tag == kTextServiceInputModePropertyTag,
               let mode = value as? String else { return }
         nonisolated(unsafe) let client = sender as? (IMKTextInput & NSObjectProtocol)
-        MainActor.assumeIsolated { self.applySystemInputMode(mode, client: client) }
+        nonisolated(unsafe) let this = self
+        MainActor.assumeIsolated { this.applySystemInputMode(mode, client: client) }
     }
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
         nonisolated(unsafe) let event = event
         nonisolated(unsafe) let sender = sender
-        return MainActor.assumeIsolated { self.handleOnMain(event, client: sender) }
+        nonisolated(unsafe) let this = self
+        return MainActor.assumeIsolated { this.handleOnMain(event, client: sender) }
     }
 
     private func handleOnMain(_ event: NSEvent?, client sender: Any?) -> Bool {
@@ -627,7 +632,10 @@ final class MBoardInputController: IMKInputController {
     // MARK: - Menu Bar
 
     override func menu() -> NSMenu! {
-        MainActor.assumeIsolated { self.menuOnMain() }
+        nonisolated(unsafe) let this = self
+        nonisolated(unsafe) var menu: NSMenu?
+        MainActor.assumeIsolated { menu = this.menuOnMain() }
+        return menu
     }
 
     private func menuOnMain() -> NSMenu {
