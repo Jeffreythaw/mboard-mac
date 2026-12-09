@@ -42,6 +42,13 @@ final class MBoardInputController: IMKInputController {
 
     override func activateServer(_ sender: Any!) {
         super.activateServer(sender)
+        // IMK calls input controllers on the main thread; the overrides are nonisolated
+        // because IMKInputController is not annotated, so hop into the main actor explicitly.
+        nonisolated(unsafe) let sender = sender
+        MainActor.assumeIsolated { self.activateServerOnMain(sender) }
+    }
+
+    private func activateServerOnMain(_ sender: Any?) {
         let inputClient = sender as? (IMKTextInput & NSObjectProtocol)
         inputClient?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.US")
         lastClient = inputClient
@@ -70,6 +77,12 @@ final class MBoardInputController: IMKInputController {
     }
 
     override func deactivateServer(_ sender: Any!) {
+        nonisolated(unsafe) let sender = sender
+        MainActor.assumeIsolated { self.deactivateServerOnMain(sender) }
+        super.deactivateServer(sender)
+    }
+
+    private func deactivateServerOnMain(_ sender: Any?) {
         AISuggester.shared.cancelPending()
         RewriteController.shared.cancel()
         AutoGrammarController.shared.cancelAll()
@@ -79,10 +92,14 @@ final class MBoardInputController: IMKInputController {
         resetBuffers(keepPreviousWord: false)
         CandidatesPanel.shared.hide()
         StatusBarController.shared.setActiveInputSource(false)
-        super.deactivateServer(sender)
     }
 
     override func commitComposition(_ sender: Any!) {
+        nonisolated(unsafe) let sender = sender
+        MainActor.assumeIsolated { self.commitCompositionOnMain(sender) }
+    }
+
+    private func commitCompositionOnMain(_ sender: Any?) {
         if activeLanguage == .burmese {
             AISuggester.shared.cancelPending()
             if let client = (sender as? (IMKTextInput & NSObjectProtocol)) ?? lastClient {
@@ -98,10 +115,17 @@ final class MBoardInputController: IMKInputController {
         super.setValue(value, forTag: tag, client: sender)
         guard tag == kTextServiceInputModePropertyTag,
               let mode = value as? String else { return }
-        applySystemInputMode(mode, client: sender as? (IMKTextInput & NSObjectProtocol))
+        nonisolated(unsafe) let client = sender as? (IMKTextInput & NSObjectProtocol)
+        MainActor.assumeIsolated { self.applySystemInputMode(mode, client: client) }
     }
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
+        nonisolated(unsafe) let event = event
+        nonisolated(unsafe) let sender = sender
+        return MainActor.assumeIsolated { self.handleOnMain(event, client: sender) }
+    }
+
+    private func handleOnMain(_ event: NSEvent?, client sender: Any?) -> Bool {
         guard let event, event.type == .keyDown,
               let client = sender as? (IMKTextInput & NSObjectProtocol) else {
             return false
@@ -603,6 +627,10 @@ final class MBoardInputController: IMKInputController {
     // MARK: - Menu Bar
 
     override func menu() -> NSMenu! {
+        MainActor.assumeIsolated { self.menuOnMain() }
+    }
+
+    private func menuOnMain() -> NSMenu {
         let m = NSMenu(title: "MBoard")
 
         let modeTitle = (activeLanguage == .burmese)
