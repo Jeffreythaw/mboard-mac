@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **Key routing split out of `handle()`.** The ~150-line key handler is now four steps (Auto Grammar row, global shortcuts, modifier pass-through, candidate popup) whose decisions live in Foundation-only `Core/KeyRouting.swift`, covered by the new `Tests/KeyRoutingTests.swift` (also checks our key codes against Carbon `kVK_*` on macOS). Behaviour unchanged.
+- **English autocorrect as you type.** When you finish a word (Space, Return or `. , ! ? ; : ) "`), MBoard fixes it on the spot, offline: the curated office/engineering typo list (`teh` → the, `recieve` → receive), unambiguous contractions (`dont` → don't, `im` → I'm), `i` → I, and the macOS spelling dictionary's autocorrection (max 1 edit for ≤4-letter words, 2 otherwise; single words only). Acronyms (HVAC), inner capitals (iPhone) and your learned words are left alone. **Backspace right after** restores what you typed and MBoard stops correcting that word for the session. Secure Input fields are skipped. Menu: **Auto-correct Spelling (English)** (on by default). Works together with Auto Grammar, which then gets already-corrected words for its sentence-level fix.
+- Auto Grammar: two new numeric counters, `skipMidText` and `skipShort`, so silent non-sends can be told apart.
 
 ## 0.5.3
 
