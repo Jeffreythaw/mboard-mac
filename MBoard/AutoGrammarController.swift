@@ -252,6 +252,7 @@ final class AutoGrammarController {
         if docLen > sel.location,
            let after = client.attributedSubstring(from: NSRange(location: sel.location, length: 1))?.string,
            let c = after.first, !c.isNewline {
+            AutoGrammarCounters.increment(.skipMidText)
             return
         }
         let windowLength = min(sel.location, max(64, cfg.maxSourceScalars * 2))
@@ -265,7 +266,10 @@ final class AutoGrammarController {
             return
         }
         // Too short / nothing typed on this line: normal, silent.
-        guard let extracted = AutoGrammarSentence.extractCurrent(from: window) else { return }
+        guard let extracted = AutoGrammarSentence.extractCurrent(from: window) else {
+            AutoGrammarCounters.increment(.skipShort)
+            return
+        }
         let sentence = extracted.text
         let range = NSRange(location: windowStart + extracted.utf16Offset, length: extracted.utf16Length)
         let trailing = extracted.trailingUTF16
