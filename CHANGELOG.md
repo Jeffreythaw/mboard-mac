@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Burmese suggestions ranked by real-world frequency.** New `BurmeseWordFreq.txt` (15k word counts from the MIT-licensed [myWord](https://github.com/ye-kyaw-thu/myWord) unigram dictionary, limited to words already in `BurmeseWords.txt`). Dictionary matches now score length penalty − log2(count) (capped), over the first 400 prefix matches instead of 96, so `ကျေး` → ကျေးဇူး, `မြန်` → မြန်မာ, `စာ` → စား / စာပေ / စာအုပ် instead of rare glosses. Learned words and conversational phrases still come first.
+
 ## 0.5.3
 
 - README describes Auto Grammar 0.5.2 behaviour; Gemini free-key privacy note finalised.

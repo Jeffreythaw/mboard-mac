@@ -813,6 +813,11 @@ enum Completions {
         Dictionary(uniqueKeysWithValues: conversational.enumerated().map { ($0.element, $0.offset) })
     }()
 
+    /// Dictionary-only Burmese matches (length + corpus-frequency ranking). For headless tests.
+    static func burmeseDictionaryMatches(_ prefix: String, limit: Int = 6) -> [String] {
+        BurmeseWordList.shared.matches(prefix, limit: limit)
+    }
+
     /// Lower is better. Used by headless U3 tests and conversational match ordering.
     static func burmeseConversationalRankScore(_ word: String, prefix: String) -> Int {
         conversationalRankScore(word, prefixLen: prefix.unicodeScalars.count)
@@ -966,7 +971,33 @@ private struct BurmeseWordList {
         guard let url = bundle.url(forResource: "BurmeseWords", withExtension: "txt"),
               let data = try? Data(contentsOf: url) else { words = []; return }
         words = Array(data).split(separator: 10)
+        frequencies = Self.loadFrequencies(bundle: bundle)
     }
+
+    /// Corpus counts (myWord unigram list, MIT) for ~15k everyday words; see BurmeseWordFreq-LICENSE.txt.
+    private let frequencies: [String: Int]
+
+    private static func loadFrequencies(bundle: Bundle) -> [String: Int] {
+        guard let url = bundle.url(forResource: "BurmeseWordFreq", withExtension: "txt"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
+        var result: [String: Int] = [:]
+        result.reserveCapacity(16_000)
+        for line in text.split(separator: "\n") {
+            guard let tab = line.firstIndex(of: "\t"),
+                  let count = Int(line[line.index(after: tab)...]) else { continue }
+            result[String(line[..<tab])] = count
+        }
+        return result
+    }
+
+    /// Bonus subtracted from the length penalty: ~log2(count), capped so a very common long
+    /// word still cannot beat a short exact continuation by too much.
+    static func frequencyBonus(count: Int) -> Int {
+        guard count > 1 else { return 0 }
+        return min(14, Int(log2(Double(count))))
+    }
+
+    func frequency(of word: String) -> Int { frequencies[word] ?? 0 }
 
     private func lowerBound(_ needle: String.UTF8View) -> Int {
         // The bundled lines are sorted by UTF-8. Search by bytes so a partial
@@ -989,16 +1020,22 @@ private struct BurmeseWordList {
     func matches(_ prefix: String, limit: Int = 6) -> [String] {
         let needle = prefix.utf8
         let start = lowerBound(needle)
-        // Collect up to 96 prefix matches, then rank natural everyday words ahead of long dictionary glosses.
-        let slice = words[start...].prefix(96).prefix(while: { $0.starts(with: needle) })
-        let candidates = slice.map { String(decoding: $0, as: UTF8.self) }.filter { $0 != prefix }
-        let ranked = candidates.enumerated().sorted { a, b in
-            let scoreA = Self.rankScore(a.element, prefixLen: prefix.unicodeScalars.count)
-            let scoreB = Self.rankScore(b.element, prefixLen: prefix.unicodeScalars.count)
-            if scoreA != scoreB { return scoreA < scoreB }
+        // Collect up to 400 prefix matches (frequent words can sit far down the sorted list),
+        // then rank by length penalty minus corpus frequency, so common everyday words lead
+        // and long dictionary glosses sink.
+        let slice = words[start...].prefix(400).prefix(while: { $0.starts(with: needle) })
+        let prefixLen = prefix.unicodeScalars.count
+        let scored = slice.enumerated().compactMap { offset, bytes -> (word: String, score: Int, offset: Int)? in
+            let word = String(decoding: bytes, as: UTF8.self)
+            guard word != prefix else { return nil }
+            let score = Self.rankScore(word, prefixLen: prefixLen) - Self.frequencyBonus(count: frequency(of: word))
+            return (word, score, offset)
+        }
+        let ranked = scored.sorted { a, b in
+            if a.score != b.score { return a.score < b.score }
             return a.offset < b.offset
         }
-        return Array(ranked.prefix(limit).map(\.element))
+        return Array(ranked.prefix(limit).map(\.word))
     }
 
     /// Lower is better. Tuned in U3 so short spoken forms beat long citation glosses.
