@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Signed in-app updates (Ed25519).** When `MBoardUpdatePublicKey` is set in Info.plist, the updater requires a valid `*.zip.sig` made with the owner's private key before it unzips anything; missing or bad signatures abort the install. Release workflow / `release.sh` sign with the `MBOARD_UPDATE_PRIVATE_KEY` secret and refuse to publish if the key is missing. Setup: `docs/update-signing.md`. Empty key keeps today's SHA-256-only behaviour.
+
 ## 0.5.3
 
 - README describes Auto Grammar 0.5.2 behaviour; Gemini free-key privacy note finalised.

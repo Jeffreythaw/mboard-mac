@@ -41,20 +41,38 @@ fi
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "$APP/Contents/Info.plist"
 codesign --force --deep --sign - "$APP"
 
-rm -f "$ZIP" "$SHA" "$PKG"
+rm -f "$ZIP" "$SHA" "$PKG" "${ZIP}.sig"
 ditto -c -k --keepParent "$APP" "$ZIP"
 (cd build && shasum -a 256 "MBoard-${TAG}.zip" > "MBoard-${TAG}.zip.sha256")
+
+# Ed25519 update signature (see docs/update-signing.md). Once Info.plist ships a public key,
+# installed apps refuse unsigned updates, so a missing private key is a hard error.
+SIG="${ZIP}.sig"
+rm -f "$SIG"
+PUBKEY="$(/usr/libexec/PlistBuddy -c 'Print :MBoardUpdatePublicKey' "$APP/Contents/Info.plist" 2>/dev/null || true)"
+if [ -n "${MBOARD_UPDATE_PRIVATE_KEY:-}" ]; then
+    swift scripts/update-signing.swift sign "$ZIP"
+    if [ -n "$PUBKEY" ]; then
+        swift scripts/update-signing.swift verify "$ZIP" "$PUBKEY"
+    fi
+elif [ -n "$PUBKEY" ]; then
+    echo "Error: MBoardUpdatePublicKey is set but MBOARD_UPDATE_PRIVATE_KEY is not. Installed apps would reject this update."
+    exit 1
+fi
 zsh ./scripts/build-pkg.sh "$TAG" "$APP"
 
 echo "SHA-256:"
 cat "$SHA"
 
+ASSETS=("$PKG" "$ZIP" "$SHA")
+[ -f "$SIG" ] && ASSETS+=("$SIG")
+
 if gh release view "$TAG" >/dev/null 2>&1; then
     echo "Uploading assets to existing release ${TAG}..."
-    gh release upload "$TAG" "$PKG" "$ZIP" "$SHA" --clobber
+    gh release upload "$TAG" "${ASSETS[@]}" --clobber
 else
     echo "Publishing GitHub Release ${TAG}..."
-    gh release create "$TAG" "$PKG" "$ZIP" "$SHA" --title "MBoard ${TAG}" --generate-notes
+    gh release create "$TAG" "${ASSETS[@]}" --title "MBoard ${TAG}" --generate-notes
 fi
 
 echo "Done! Published ${TAG} (.pkg installer + .zip + .sha256)."

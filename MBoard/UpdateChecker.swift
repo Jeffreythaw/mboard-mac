@@ -9,9 +9,13 @@ struct ReleaseInfo: Equatable {
     let htmlURL: URL
     let zipAssetURL: URL?
     let sha256AssetURL: URL?
+    /// Ed25519 signature of the zip (`*.zip.sig`). Required once Info.plist has `MBoardUpdatePublicKey`.
+    var signatureAssetURL: URL? = nil
 
     var canAutoInstall: Bool {
-        zipAssetURL != nil && sha256AssetURL != nil
+        guard zipAssetURL != nil, sha256AssetURL != nil else { return false }
+        if UpdateSignature.configuredPublicKey() != nil { return signatureAssetURL != nil }
+        return true
     }
 }
 
@@ -187,7 +191,8 @@ final class UpdateChecker {
     }
 
     private func downloadAndInstall(_ release: ReleaseInfo) {
-        guard let zipURL = release.zipAssetURL, let shaURL = release.sha256AssetURL else {
+        guard release.canAutoInstall,
+              let zipURL = release.zipAssetURL, let shaURL = release.sha256AssetURL else {
             NSWorkspace.shared.open(release.htmlURL)
             return
         }
@@ -200,7 +205,8 @@ final class UpdateChecker {
                 try await Self.performVerifiedDownloadAndInstall(
                     version: release.version,
                     zipURL: zipURL,
-                    sha256URL: shaURL
+                    sha256URL: shaURL,
+                    signatureURL: release.signatureAssetURL
                 )
             } catch {
                 self.isInstalling = false
@@ -300,6 +306,7 @@ final class UpdateChecker {
 
             var zipAssetURL: URL?
             var sha256AssetURL: URL?
+            var signatureAssetURL: URL?
             if let assets = json["assets"] as? [[String: Any]] {
                 for asset in assets {
                     guard let name = asset["name"] as? String,
@@ -307,7 +314,9 @@ final class UpdateChecker {
                           let url = URL(string: dl),
                           isAllowedReleaseDownloadURL(url) else { continue }
                     let lower = name.lowercased()
-                    if lower.hasSuffix(".zip") && zipAssetURL == nil {
+                    if lower.hasSuffix(".zip.sig") && signatureAssetURL == nil {
+                        signatureAssetURL = url
+                    } else if lower.hasSuffix(".zip") && zipAssetURL == nil {
                         zipAssetURL = url
                     } else if (lower.hasSuffix(".sha256") || lower.hasSuffix(".sha256.txt")) && sha256AssetURL == nil {
                         sha256AssetURL = url
@@ -321,7 +330,8 @@ final class UpdateChecker {
                 releaseNotes: notes,
                 htmlURL: htmlURL,
                 zipAssetURL: zipAssetURL,
-                sha256AssetURL: sha256AssetURL
+                sha256AssetURL: sha256AssetURL,
+                signatureAssetURL: signatureAssetURL
             ))
         } catch {
             return .failure("Could not reach GitHub: \(error.localizedDescription)")
@@ -333,7 +343,8 @@ final class UpdateChecker {
     private static func performVerifiedDownloadAndInstall(
         version: String,
         zipURL: URL,
-        sha256URL: URL
+        sha256URL: URL,
+        signatureURL: URL?
     ) async throws {
         guard isAllowedReleaseDownloadURL(zipURL), isAllowedReleaseDownloadURL(sha256URL) else {
             throw NSError(domain: "MBoardUpdater", code: 10, userInfo: [
@@ -381,6 +392,35 @@ final class UpdateChecker {
             throw NSError(domain: "MBoardUpdater", code: 12, userInfo: [
                 NSLocalizedDescriptionKey: "SHA-256 checksum mismatch! Expected \(expectedSHA.prefix(12))… but got \(actualSHA.prefix(12))…. Installation aborted."
             ])
+        }
+
+        // 3b. Verify the owner's Ed25519 signature (when a public key ships in Info.plist).
+        //     The checksum above lives in the same release, so it cannot prove who built the zip.
+        if let publicKey = UpdateSignature.configuredPublicKey() {
+            guard let signatureURL, isAllowedReleaseDownloadURL(signatureURL) else {
+                try? FileManager.default.removeItem(at: workDir)
+                throw NSError(domain: "MBoardUpdater", code: 14, userInfo: [
+                    NSLocalizedDescriptionKey: "This release has no update signature (.sig), so it was not installed."
+                ])
+            }
+            var sigReq = URLRequest(url: signatureURL, timeoutInterval: 15)
+            sigReq.setValue("MBoard-macOS", forHTTPHeaderField: "User-Agent")
+            let (sigData, sigResp) = try await URLSession.shared.data(for: sigReq)
+            if let http = sigResp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                try? FileManager.default.removeItem(at: workDir)
+                throw NSError(domain: "MBoardUpdater", code: http.statusCode, userInfo: [
+                    NSLocalizedDescriptionKey: "Failed to fetch the update signature (HTTP \(http.statusCode))."
+                ])
+            }
+            let zipData = try Data(contentsOf: localZip, options: .mappedIfSafe)
+            guard let sigText = String(data: sigData, encoding: .utf8),
+                  let signature = UpdateSignature.parseSignature(from: sigText),
+                  UpdateSignature.isValid(signature: signature, for: zipData, publicKey: publicKey) else {
+                try? FileManager.default.removeItem(at: workDir)
+                throw NSError(domain: "MBoardUpdater", code: 15, userInfo: [
+                    NSLocalizedDescriptionKey: "Update signature is invalid. Installation aborted."
+                ])
+            }
         }
 
         // 4. Extract verified archive
