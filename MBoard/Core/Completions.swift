@@ -969,7 +969,7 @@ private struct BurmeseWordList {
         let bundle = Bundle.main
         #endif
         guard let url = bundle.url(forResource: "BurmeseWords", withExtension: "txt"),
-              let data = try? Data(contentsOf: url) else { words = []; return }
+              let data = try? Data(contentsOf: url) else { words = []; frequencies = [:]; return }
         words = Array(data).split(separator: 10)
         frequencies = Self.loadFrequencies(bundle: bundle)
     }
