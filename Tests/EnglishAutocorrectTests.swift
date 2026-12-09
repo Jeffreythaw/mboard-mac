@@ -4,7 +4,8 @@ import Foundation
     static func main() {
         var fails = 0
         func check(_ name: String, _ ok: Bool, _ detail: String = "") {
-            print(ok ? "PASS" : "FAIL", name, detail.isEmpty ? "" : "-> \(detail)")
+            // stderr is unbuffered, so the failing name survives the precondition crash.
+            FileHandle.standardError.write(Data("\(ok ? "PASS" : "FAIL") \(name) \(detail.isEmpty ? "" : "-> \(detail)")\n".utf8))
             if !ok { fails += 1 }
         }
         let guesses: [String: String] = [
