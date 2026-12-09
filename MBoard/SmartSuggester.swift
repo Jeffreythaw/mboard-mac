@@ -298,6 +298,21 @@ final class SmartSuggester {
         }
     }
 
+    /// macOS spelling dictionary's autocorrection for a finished word, or nil when the word
+    /// is spelled correctly (or the dictionary has no confident guess).
+    func englishAutocorrectGuess(for word: String) -> String? {
+        let ns = word as NSString
+        let miss = spellChecker.checkSpelling(
+            of: word, startingAt: 0, language: "en", wrap: false,
+            inSpellDocumentWithTag: 0, wordCount: nil
+        )
+        guard miss.location != NSNotFound else { return nil }
+        return spellChecker.correction(
+            forWordRange: NSRange(location: 0, length: ns.length),
+            in: word, language: "en", inSpellDocumentWithTag: 0
+        )
+    }
+
     func recordBigram(previous: String?, current: String) {
         guard let prev = previous?.trimmingCharacters(in: .whitespacesAndNewlines),
               !prev.isEmpty, !current.isEmpty, prev.count <= 48, current.count <= 48 else { return }
