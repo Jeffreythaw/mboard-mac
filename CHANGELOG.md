@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **AI keys live in Keychain.** Keys you paste into `ai-config.json` (Configure AI Key…) are moved into the login Keychain (item "MBoard AI API keys") on the next load and blanked in the file; the file gets a `keyStorage` note. Keys are read once and cached, so typing never hits the Keychain. New menu item **Remove AI Keys from Keychain**. Because MBoard is ad-hoc signed, macOS may ask once after an update whether MBoard can read the item — choose **Always Allow**.
+- **English autocorrect as you type.** When you finish a word (Space, Return or `. , ! ? ; : ) "`), MBoard fixes it on the spot, offline: the curated office/engineering typo list (`teh` → the, `recieve` → receive), unambiguous contractions (`dont` → don't, `im` → I'm), `i` → I, and the macOS spelling dictionary's autocorrection (max 1 edit for ≤4-letter words, 2 otherwise; single words only). Acronyms (HVAC), inner capitals (iPhone) and your learned words are left alone. **Backspace right after** restores what you typed and MBoard stops correcting that word for the session. Secure Input fields are skipped. Menu: **Auto-correct Spelling (English)** (on by default). Works together with Auto Grammar, which then gets already-corrected words for its sentence-level fix.
+- Auto Grammar: two new numeric counters, `skipMidText` and `skipShort`, so silent non-sends can be told apart.
 
 ## 0.5.3
 

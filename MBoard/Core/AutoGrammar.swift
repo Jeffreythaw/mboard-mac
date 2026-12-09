@@ -505,6 +505,8 @@ enum AutoGrammarCounters {
         case skipRecent       // same sentence already checked this session
         case applied          // auto mode replaced the sentence
         case undone           // ⌃⌥Z restored the original
+        case skipMidText      // text after the caret on the same line (mid-text edit)
+        case skipShort        // nothing (or too little) typed on this line to check
     }
 
     static func skipKey(_ skip: AutoGrammarGate.Skip) -> Key {

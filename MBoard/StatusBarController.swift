@@ -448,6 +448,12 @@ final class StatusBarController: NSObject {
         sugItem.state = suggestionsEnabled ? .on : .off
         m.addItem(sugItem)
 
+        let autocorrectItem = NSMenuItem(title: "Auto-correct Spelling (English)", action: #selector(handleToggleAutocorrect), keyEquivalent: "")
+        autocorrectItem.target = self
+        autocorrectItem.state = EnglishAutocorrect.isEnabled ? .on : .off
+        autocorrectItem.toolTip = "Fixes a misspelled English word as soon as you press Space, Return or punctuation. Backspace right after restores what you typed."
+        m.addItem(autocorrectItem)
+
         let aiItem = NSMenuItem(title: "AI Smart Suggestions (✦)", action: #selector(handleToggleAI), keyEquivalent: "")
         aiItem.target = self
         aiItem.state = AISuggester.shared.isReady ? .on : .off
@@ -598,6 +604,11 @@ final class StatusBarController: NSObject {
             selectMBoardInputSource()
         }
         onToggleLanguage?()
+    }
+
+    @objc private func handleToggleAutocorrect() {
+        EnglishAutocorrect.isEnabled.toggle()
+        rebuildMenu()
     }
 
     @objc private func handleToggleSuggestions() {
