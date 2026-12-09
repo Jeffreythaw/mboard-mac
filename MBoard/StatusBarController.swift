@@ -26,6 +26,7 @@ final class StatusBarController: NSObject {
     var onClearLearned: (() -> Void)?
     var onRefreshAIProfile: (() -> Void)?
     var onRewrite: (() -> Void)?
+    var onConvertZawgyi: (() -> Void)?
 
     private var animationEnabled: Bool {
         if UserDefaults.standard.object(forKey: "mboardAnimationEnabled") == nil {
@@ -481,6 +482,15 @@ final class StatusBarController: NSObject {
         rewriteItem.target = self
         m.addItem(rewriteItem)
 
+        let zawgyiItem = NSMenuItem(
+            title: "Convert Selection: Zawgyi → Unicode",
+            action: #selector(handleConvertZawgyi),
+            keyEquivalent: ""
+        )
+        zawgyiItem.target = self
+        zawgyiItem.toolTip = "Select Zawgyi text in any app, then choose this to replace it with Unicode (offline)."
+        m.addItem(zawgyiItem)
+
         let resetRewriteItem = NSMenuItem(
             title: "Reset Rewrite App Permissions",
             action: #selector(handleResetRewritePermissions),
@@ -620,6 +630,10 @@ final class StatusBarController: NSObject {
 
     @objc private func handleOpenAIConfig() {
         onOpenAIConfig?()
+    }
+
+    @objc private func handleConvertZawgyi() {
+        onConvertZawgyi?()
     }
 
     @objc private func handleRewrite() {

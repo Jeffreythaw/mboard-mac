@@ -654,6 +654,14 @@ final class MBoardInputController: IMKInputController {
 
         m.addItem(.separator())
 
+        let zawgyiItem = NSMenuItem(
+            title: "Convert Selection: Zawgyi → Unicode",
+            action: #selector(convertZawgyiMenu(_:)),
+            keyEquivalent: ""
+        )
+        zawgyiItem.target = self
+        m.addItem(zawgyiItem)
+
         let clearItem = NSMenuItem(
             title: "Clear Learned Words",
             action: #selector(clearLearnedWords(_:)),
@@ -802,6 +810,7 @@ final class MBoardInputController: IMKInputController {
         sb.onOpenAIConfig = { [weak self] in self?.openAIConfig(nil) }
         sb.onClearLearned = { [weak self] in self?.clearLearnedWords(nil) }
         sb.onRefreshAIProfile = { [weak self] in self?.refreshAIProfileNow() }
+        sb.onConvertZawgyi = { [weak self] in self?.convertZawgyiMenu(nil) }
         sb.onRewrite = { [weak self] in
             guard let self else { return }
             if let client = self.lastClient {
@@ -809,6 +818,40 @@ final class MBoardInputController: IMKInputController {
             } else if !AISuggester.shared.isReady {
                 self.openAIConfig(nil)
             }
+        }
+    }
+
+    @objc private func convertZawgyiMenu(_ sender: Any?) {
+        guard let client = lastClient else {
+            NSSound.beep()
+            return
+        }
+        convertSelectedZawgyi(client: client)
+    }
+
+    /// Replaces the selected Zawgyi text with Myanmar Unicode (offline, ICU `Zawgyi-my`).
+    /// Refuses Secure Input fields, empty selections, unreadable hosts and text that is
+    /// already Unicode (beep, nothing changes).
+    private func convertSelectedZawgyi(client: IMKTextInput & NSObjectProtocol) {
+        guard !IsSecureEventInputEnabled() else {
+            NSSound.beep()
+            return
+        }
+        commitPending(to: client)
+        resetBuffers(keepPreviousWord: false)
+        CandidatesPanel.shared.hide()
+        let sel = client.selectedRange()
+        guard sel.location != NSNotFound, sel.length > 0,
+              let text = client.attributedSubstring(from: sel)?.string,
+              (text as NSString).length == sel.length else {
+            NSSound.beep()
+            return
+        }
+        switch ZawgyiConverter.convertSelection(text) {
+        case .converted(let unicode):
+            client.insertText(unicode, replacementRange: sel)
+        case .alreadyUnicode, .empty, .unavailable:
+            NSSound.beep()
         }
     }
 

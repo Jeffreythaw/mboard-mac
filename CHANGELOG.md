@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Convert Selection: Zawgyi → Unicode** (menu bar and Input menu). Select Zawgyi text in any app and choose it: MBoard replaces the selection with Myanmar Unicode, offline, using ICU's built-in `Zawgyi-my` transform. Text that already looks like Unicode, empty selections and Secure Input fields are refused with a beep, so Unicode text is never corrupted. New `Core/ZawgyiConverter.swift` + `Tests/ZawgyiTests.swift`.
+
 ## 0.5.3
 
 - README describes Auto Grammar 0.5.2 behaviour; Gemini free-key privacy note finalised.
