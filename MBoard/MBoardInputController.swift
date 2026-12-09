@@ -111,10 +111,59 @@ final class MBoardInputController: IMKInputController {
 
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let keyCode = Int(event.keyCode)
+        let mods = KeyRouting.Modifiers(
+            command: flags.contains(.command),
+            control: flags.contains(.control),
+            option: flags.contains(.option),
+            shift: flags.contains(.shift)
+        )
 
-        // Auto Grammar row: Tab accepts (only if the host still shows the original sentence
-        // with the caret at its end), Esc dismisses, any other key dismisses and is processed
-        // normally. Enter is NOT an accept key (it would send chat messages).
+        if let consumed = handleAutoGrammarKey(keyCode: keyCode, mods: mods, flags: flags, event: event, client: client) {
+            return consumed
+        }
+        if let consumed = handleGlobalShortcut(keyCode: keyCode, mods: mods, flags: flags, event: event, client: client) {
+            return consumed
+        }
+
+        if mods.hasCommandControlOrOption {
+            AISuggester.shared.cancelPending()
+            // Don't cancel Tier B clipboard wait on unrelated modifiers while awaiting Copy.
+            if !RewriteController.shared.isActive {
+                CandidatesPanel.shared.hide()
+            }
+            commitPending(to: client)
+            resetBuffers(keepPreviousWord: false)
+            return false
+        }
+
+        StatusBarController.shared.pulseTyping()
+
+        if let consumed = handleCandidateKey(keyCode: keyCode, client: client) {
+            return consumed
+        }
+
+        // Auto Grammar: restart the idle timer on every text-editing key.
+        if KeyRouting.isTextEditingKey(keyCode) {
+            scheduleAutoGrammar(for: client)
+        }
+
+        if activeLanguage == .english {
+            return handleEnglishKey(event: event, keyCode: keyCode, client: client)
+        } else {
+            return handleBurmeseKey(event: event, keyCode: keyCode, flags: flags, client: client)
+        }
+    }
+
+    // MARK: - Key routing steps (decisions live in Core/KeyRouting.swift)
+
+    /// Auto Grammar notice / undo / suggestion row. Returns nil to keep processing the key.
+    private func handleAutoGrammarKey(
+        keyCode: Int,
+        mods: KeyRouting.Modifiers,
+        flags: NSEvent.ModifierFlags,
+        event: NSEvent,
+        client: IMKTextInput & NSObjectProtocol
+    ) -> Bool? {
         let auto = AutoGrammarController.shared
         // "Grammar fixed · ⌃⌥Z to undo" notice: any key closes it and is processed normally.
         if auto.isShowingNotice {
@@ -126,10 +175,12 @@ final class MBoardInputController: IMKInputController {
             auto.undo(client: client)
             return true
         }
+        // Suggestion row: Tab accepts (only if the host still shows the original sentence with
+        // the caret at its end), Esc dismisses, any other key dismisses and is processed normally.
+        // Enter is NOT an accept key (it would send chat messages).
         if auto.isShowingSuggestion {
-            let plain = !flags.contains(.command) && !flags.contains(.control)
-                && !flags.contains(.option) && !flags.contains(.shift)
-            if keyCode == kVK_Tab && plain {
+            switch KeyRouting.autoGrammarRowAction(keyCode: keyCode, modifiers: mods) {
+            case .tryAccept:
                 if auto.canAcceptNow(client: client) {
                     auto.noteKeystroke()
                     auto.accept(client: client)
@@ -137,17 +188,27 @@ final class MBoardInputController: IMKInputController {
                 }
                 auto.dismiss()
                 // Fall through: Tab reaches the host untouched.
-            } else if keyCode == kVK_Escape {
+            case .dismissAndConsume:
                 auto.noteKeystroke()
                 auto.dismiss()
                 return true
-            } else {
+            case .dismissAndContinue:
                 auto.dismiss()
             }
         }
         // Any keystroke makes a pending idle timer / in-flight request stale.
         auto.noteKeystroke()
+        return nil
+    }
 
+    /// AI Rewrite hotkey, ⇧Space language toggle, Debug-only host probe. Returns nil if none matched.
+    private func handleGlobalShortcut(
+        keyCode: Int,
+        mods: KeyRouting.Modifiers,
+        flags: NSEvent.ModifierFlags,
+        event: NSEvent,
+        client: IMKTextInput & NSObjectProtocol
+    ) -> Bool? {
         // AI Rewrite hotkey (default ⌃⌥R) — intercept before generic modifier pass-through.
         if matchesRewriteHotkey(flags: flags, keyCode: keyCode, event: event) {
             invokeAIRewrite(client: client)
@@ -155,7 +216,7 @@ final class MBoardInputController: IMKInputController {
         }
 
         // Shift + Space quick language switch between English and မြန်မာ
-        if keyCode == kVK_Space && flags.contains(.shift) && !flags.contains(.command) && !flags.contains(.control) && !flags.contains(.option) {
+        if KeyRouting.isLanguageToggle(keyCode: keyCode, modifiers: mods) {
             AISuggester.shared.cancelPending()
             RewriteController.shared.cancel()
             commitPending(to: client)
@@ -169,12 +230,9 @@ final class MBoardInputController: IMKInputController {
             return true
         }
 
-        // Week-1 host-matrix spike probe (⌃⌥P). Logs IMK selection/substring/replace — no rewrite/API.
-        if keyCode == kVK_ANSI_P,
-           flags.contains(.control),
-           flags.contains(.option),
-           !flags.contains(.command),
-           !flags.contains(.shift) {
+        #if DEBUG
+        // Week-1 host-matrix spike probe (⌃⌥P), Debug builds only. Logs IMK selection/substring/replace — no rewrite/API.
+        if KeyRouting.isHostProbe(keyCode: keyCode, modifiers: mods) {
             HostProbe.run(
                 client: client,
                 compositionMarkedLength: (displayText(composition.text) as NSString).length,
@@ -182,91 +240,58 @@ final class MBoardInputController: IMKInputController {
             )
             return true
         }
-
-        if flags.contains(.command) || flags.contains(.control) || flags.contains(.option) {
-            AISuggester.shared.cancelPending()
-            // Don't cancel Tier B clipboard wait on unrelated modifiers while awaiting Copy.
-            if !RewriteController.shared.isActive {
-                CandidatesPanel.shared.hide()
-            }
-            commitPending(to: client)
-            resetBuffers(keepPreviousWord: false)
-            return false
-        }
-
-        StatusBarController.shared.pulseTyping()
-
-        // Shared candidate popup navigation (↑ / ↓ / Tab / Enter / Esc) + rewrite modal digits
-        if CandidatesPanel.shared.isShowing {
-            switch keyCode {
-            case kVK_DownArrow:
-                CandidatesPanel.shared.moveSelection(1)
-                return true
-            case kVK_UpArrow:
-                CandidatesPanel.shared.moveSelection(-1)
-                return true
-            case kVK_Tab:
-                if let chosen = CandidatesPanel.shared.acceptTabCandidate() {
-                    applyCompletion(chosen, to: client)
-                    return true
-                }
-            case kVK_Return, kVK_ANSI_KeypadEnter:
-                if let chosen = CandidatesPanel.shared.acceptExplicitSelection() {
-                    applyCompletion(chosen, to: client)
-                    return true
-                }
-            case kVK_Escape:
-                invalidatePendingEnglishCandidates()
-                if RewriteController.shared.isActive {
-                    RewriteController.shared.cancel()
-                }
-                CandidatesPanel.shared.hide()
-                return true
-            case kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3:
-                if CandidatesPanel.shared.isShowingRewriteSession {
-                    let digit = (keyCode == kVK_ANSI_1) ? 1 : (keyCode == kVK_ANSI_2 ? 2 : 3)
-                    if let chosen = CandidatesPanel.shared.acceptRewriteDigit(digit) {
-                        applyCompletion(chosen, to: client)
-                        return true
-                    }
-                    return true
-                }
-            default:
-                // Typing away dismisses an open rewrite session (draft unchanged until accept).
-                if RewriteController.shared.isActive {
-                    RewriteController.shared.cancel()
-                    CandidatesPanel.shared.hide()
-                }
-                break
-            }
-        } else if RewriteController.shared.isActive {
-            // Panel already hidden but session still active (e.g. clipboard poll) — Esc handled above;
-            // other printable input cancels.
-            RewriteController.shared.cancel()
-        }
-
-        // Auto Grammar: restart the idle timer on every text-editing key.
-        if Self.isTextEditingKey(keyCode) {
-            scheduleAutoGrammar(for: client)
-        }
-
-        if activeLanguage == .english {
-            return handleEnglishKey(event: event, keyCode: keyCode, client: client)
-        } else {
-            return handleBurmeseKey(event: event, keyCode: keyCode, flags: flags, client: client)
-        }
+        #endif
+        return nil
     }
 
-    /// Keys that change text (not navigation / Return / Tab / Esc).
-    private static func isTextEditingKey(_ keyCode: Int) -> Bool {
-        switch keyCode {
-        case kVK_Return, kVK_ANSI_KeypadEnter, kVK_Tab, kVK_Escape,
-             kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow,
-             kVK_Home, kVK_End, kVK_PageUp, kVK_PageDown:
-            return false
-        default:
-            return true
+    /// Shared candidate popup navigation (↑ / ↓ / Tab / Enter / Esc) + rewrite digits.
+    /// Returns nil when the key should go on to normal typing.
+    private func handleCandidateKey(keyCode: Int, client: IMKTextInput & NSObjectProtocol) -> Bool? {
+        let panel = CandidatesPanel.shared
+        guard panel.isShowing else {
+            if RewriteController.shared.isActive {
+                // Panel already hidden but session still active (e.g. clipboard poll) — Esc handled
+                // above; other printable input cancels.
+                RewriteController.shared.cancel()
+            }
+            return nil
         }
+        switch KeyRouting.candidateAction(keyCode: keyCode, isRewriteSession: panel.isShowingRewriteSession) {
+        case .moveSelection(let delta):
+            panel.moveSelection(delta)
+            return true
+        case .acceptTab:
+            if let chosen = panel.acceptTabCandidate() {
+                applyCompletion(chosen, to: client)
+                return true
+            }
+        case .acceptExplicit:
+            if let chosen = panel.acceptExplicitSelection() {
+                applyCompletion(chosen, to: client)
+                return true
+            }
+        case .dismiss:
+            invalidatePendingEnglishCandidates()
+            if RewriteController.shared.isActive {
+                RewriteController.shared.cancel()
+            }
+            panel.hide()
+            return true
+        case .acceptRewriteDigit(let digit):
+            if let chosen = panel.acceptRewriteDigit(digit) {
+                applyCompletion(chosen, to: client)
+            }
+            return true
+        case .other:
+            // Typing away dismisses an open rewrite session (draft unchanged until accept).
+            if RewriteController.shared.isActive {
+                RewriteController.shared.cancel()
+                panel.hide()
+            }
+        case .passThrough:
+            break
+        }
+        return nil
     }
 
     private func matchesUndoHotkey(flags: NSEvent.ModifierFlags, keyCode: Int, event: NSEvent) -> Bool {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Key routing split out of `handle()`.** The ~150-line key handler is now four steps (Auto Grammar row, global shortcuts, modifier pass-through, candidate popup) whose decisions live in Foundation-only `Core/KeyRouting.swift`, covered by the new `Tests/KeyRoutingTests.swift` (also checks our key codes against Carbon `kVK_*` on macOS). Behaviour unchanged.
+
 ## 0.5.3
 
 - README describes Auto Grammar 0.5.2 behaviour; Gemini free-key privacy note finalised.
