@@ -33,6 +33,8 @@ jobs:
         run: ./run_tests.sh
 
       - name: Build MBoard.app, .pkg installer & SHA-256
+        env:
+          MBOARD_UPDATE_PRIVATE_KEY: ${{ secrets.MBOARD_UPDATE_PRIVATE_KEY }}
         run: |
           xcodebuild -project MBoard.xcodeproj \
             -scheme MBoard \
@@ -48,6 +50,16 @@ jobs:
           ZIP="MBoard-${{ steps.ver.outputs.tag }}.zip"
           ditto -c -k --keepParent "$APP" "$ZIP"
           shasum -a 256 "$ZIP" > "${ZIP}.sha256"
+          # Ed25519 update signature (docs/update-signing.md). Fail if the app ships a public key
+          # but the secret is missing: installed apps would refuse the update.
+          PUBKEY="$(/usr/libexec/PlistBuddy -c 'Print :MBoardUpdatePublicKey' "$APP/Contents/Info.plist" 2>/dev/null || true)"
+          if [ -n "${MBOARD_UPDATE_PRIVATE_KEY:-}" ]; then
+            swift scripts/update-signing.swift sign "$ZIP"
+            if [ -n "$PUBKEY" ]; then swift scripts/update-signing.swift verify "$ZIP" "$PUBKEY"; fi
+          elif [ -n "$PUBKEY" ]; then
+            echo "::error::MBoardUpdatePublicKey is set but the MBOARD_UPDATE_PRIVATE_KEY secret is missing"
+            exit 1
+          fi
           zsh ./scripts/build-pkg.sh "${{ steps.ver.outputs.tag }}" "$APP"
           cp "build/MBoard-${{ steps.ver.outputs.tag }}.pkg" "MBoard-${{ steps.ver.outputs.tag }}.pkg"
 
@@ -62,3 +74,4 @@ jobs:
             MBoard-${{ steps.ver.outputs.tag }}.pkg
             MBoard-${{ steps.ver.outputs.tag }}.zip
             MBoard-${{ steps.ver.outputs.tag }}.zip.sha256
+            MBoard-${{ steps.ver.outputs.tag }}.zip.sig
