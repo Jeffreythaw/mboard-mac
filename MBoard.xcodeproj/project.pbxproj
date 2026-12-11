@@ -39,6 +39,7 @@
 		BB0000410000000000000041 /* AutoGrammarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000410000000000000041 /* AutoGrammarController.swift */; };
 		BB0000300000000000000030 /* rewrite-config.json in Resources */ = {isa = PBXBuildFile; fileRef = AA0000300000000000000030 /* rewrite-config.json */; };
 		BB0000310000000000000031 /* HostProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000310000000000000031 /* HostProbe.swift */; };
+		BB0000420000000000000042 /* PostUpdateRegistrar.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000420000000000000042 /* PostUpdateRegistrar.swift */; };
 		BB0000320000000000000032 /* RewriteSecretGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000320000000000000032 /* RewriteSecretGuard.swift */; };
 		BB0000330000000000000033 /* AccentPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000330000000000000033 /* AccentPalette.swift */; };
 		BB0000340000000000000034 /* AccentRole.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000340000000000000034 /* AccentRole.swift */; };
@@ -85,6 +86,7 @@
 		AA0000410000000000000041 /* AutoGrammarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoGrammarController.swift; sourceTree = "<group>"; };
 		AA0000300000000000000030 /* rewrite-config.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "rewrite-config.json"; sourceTree = "<group>"; };
 		AA0000310000000000000031 /* HostProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostProbe.swift; sourceTree = "<group>"; };
+		AA0000420000000000000042 /* PostUpdateRegistrar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostUpdateRegistrar.swift; sourceTree = "<group>"; };
 		AA0000320000000000000032 /* RewriteSecretGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewriteSecretGuard.swift; sourceTree = "<group>"; };
 		AA0000330000000000000033 /* AccentPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccentPalette.swift; sourceTree = "<group>"; };
 		AA0000340000000000000034 /* AccentRole.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccentRole.swift; sourceTree = "<group>"; };
@@ -134,6 +136,7 @@
 				AA0000260000000000000026 /* RewriteController.swift */,
 				AA0000410000000000000041 /* AutoGrammarController.swift */,
 				AA0000310000000000000031 /* HostProbe.swift */,
+				AA0000420000000000000042 /* PostUpdateRegistrar.swift */,
 				AA0000330000000000000033 /* AccentPalette.swift */,
 				EE0000040000000000000004 /* Core */,
 				EE0000050000000000000005 /* Resources */,
@@ -282,6 +285,7 @@
 				BB0000250000000000000025 /* RewriteStore.swift in Sources */,
 				BB0000260000000000000026 /* RewriteController.swift in Sources */,
 				BB0000310000000000000031 /* HostProbe.swift in Sources */,
+				BB0000420000000000000042 /* PostUpdateRegistrar.swift in Sources */,
 				BB0000330000000000000033 /* AccentPalette.swift in Sources */,
 				BB0000050000000000000005 /* BurmeseComposition.swift in Sources */,
 				BB0000060000000000000006 /* Completions.swift in Sources */,

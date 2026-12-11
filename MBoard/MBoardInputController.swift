@@ -187,7 +187,8 @@ final class MBoardInputController: IMKInputController {
             return true
         }
 
-        // Week-1 host-matrix spike probe (⌃⌥P). Logs IMK selection/substring/replace — no rewrite/API.
+        #if DEBUG
+        // Week-1 host-matrix spike probe (⌃⌥P), Debug builds only. Logs IMK selection/substring/replace — no rewrite/API.
         if keyCode == kVK_ANSI_P,
            flags.contains(.control),
            flags.contains(.option),
@@ -200,6 +201,7 @@ final class MBoardInputController: IMKInputController {
             )
             return true
         }
+        #endif
 
         if flags.contains(.command) || flags.contains(.control) || flags.contains(.option) {
             AISuggester.shared.cancelPending()

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **In-app updates keep MBoard enabled.** Before installing, the updater records which MBoard input sources are on; the new build re-registers itself on first launch and re-enables only those (never selects a source, never touches ones you had turned off). No more manual re-enable in System Settings after an in-app update.
+- **⌃⌥P HostProbe is Debug-only.** The host-matrix spike hotkey no longer ships in Release builds, so ⌃⌥P reaches the app you are typing in.
 - **Burmese suggestions ranked by real-world frequency.** New `BurmeseWordFreq.txt` (15k word counts from the MIT-licensed [myWord](https://github.com/ye-kyaw-thu/myWord) unigram dictionary, limited to words already in `BurmeseWords.txt`). Dictionary matches now score length penalty − log2(count) (capped), over the first 400 prefix matches instead of 96, so `ကျေး` → ကျေးဇူး, `မြန်` → မြန်မာ, `စာ` → စား / စာပေ / စာအုပ် instead of rare glosses. Learned words and conversational phrases still come first.
 - **Tap-to-correct like upstream MBoard.** When the word you are typing is misspelled (and is not the start of a real word), the popup now shows the fix first (typo list, contraction, missed space such as `thankyou` → `thank you`, spelling guess) and then your exact spelling in quotes. Tab takes the fix; picking the quoted word keeps it, stops autocorrect from changing it and learns it.
 - **Auto Grammar tells you why it is quiet.** A new menu line under Auto Grammar shows its status in the current app: off, not allowed here, needs an AI key, paused because the app won't share its text, or the last check result (fixed, no change, skipped for email/link, rate limit, AI request failed). Allowing the app again clears a pause.

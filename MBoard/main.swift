@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let connectionName = Bundle.main.object(forInfoDictionaryKey: "InputMethodConnectionName") as? String
             ?? "MBoard_1_Connection"
+        // Re-enable input sources macOS may have dropped while the in-app updater swapped the bundle.
+        PostUpdateRegistrar.runIfPending()
         server = IMKServer(name: connectionName, bundleIdentifier: Bundle.main.bundleIdentifier)
         Task { @MainActor in
             StatusBarController.shared.start()
