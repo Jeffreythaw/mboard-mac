@@ -285,7 +285,8 @@ final class CandidatesPanel: NSPanel {
             } else {
                 row.indexLabel.stringValue = "\(index + 1)"
             }
-            row.wordLabel.stringValue = item.title
+            // "Keep what I typed" row (beside a spelling fix) shows in quotes, like iOS / upstream.
+            row.wordLabel.stringValue = item.action == .keep ? "“\(item.title)”" : item.title
             row.wordLabel.toolTip = item.title
             row.accentRole = ToneAccent.role(
                 toneLabel: item.toneLabel,

@@ -531,6 +531,15 @@ final class StatusBarController: NSObject {
         applyItem.toolTip = "On: corrections replace your text after a pause. Off: a suggestion row appears and Tab applies it."
         m.addItem(applyItem)
 
+        // Why Auto Grammar is (not) working here — it used to skip silently.
+        let statusItem = NSMenuItem(
+            title: "    " + AutoGrammarController.shared.statusLine(bundleID: lastApp, appName: appName),
+            action: nil,
+            keyEquivalent: ""
+        )
+        statusItem.isEnabled = false
+        m.addItem(statusItem)
+
         let cfgItem = NSMenuItem(title: "Configure AI Key…", action: #selector(handleOpenAIConfig), keyEquivalent: "")
         cfgItem.target = self
         m.addItem(cfgItem)

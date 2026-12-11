@@ -70,6 +70,26 @@ import Foundation
         ctx.typed("word")
         check("reset clears technical", !ctx.isTechnical)
 
+        // Popup order: a misspelled word shows its fix first, then the typed spelling to keep.
+        let tok = EnglishToken(before: "recieve", after: "")!
+        let fixRow = Completion(title: "receive", suffix: "", action: .replace(tok))
+        let keepRow = Completion(title: "recieve", suffix: "", action: .keep)
+        let prefixRow = Completion(title: "recieves", suffix: "s", learned: true)
+        let ordered = Completions.orderEnglishPopup(prefixMatches: [prefixRow], core: [fixRow, keepRow],
+                                                    misspelled: true, canReplace: true, limit: 5)
+        check("misspelled: fix first", ordered.first?.title == "receive", "\(ordered.map(\.title))")
+        check("misspelled: keep second", ordered.dropFirst().first?.action == .keep, "\(ordered.map(\.title))")
+        let plain = Completions.orderEnglishPopup(prefixMatches: [prefixRow], core: [fixRow, keepRow],
+                                                  misspelled: false, canReplace: true, limit: 5)
+        check("valid prefix: completion first, no keep row", plain.first?.title == "recieves" && !plain.contains { $0.action == .keep },
+              "\(plain.map(\.title))")
+        let noReplace = Completions.orderEnglishPopup(prefixMatches: [], core: [fixRow, keepRow],
+                                                      misspelled: true, canReplace: false, limit: 5)
+        check("cannot replace: no fix rows", !noReplace.contains { $0.title == "receive" }, "\(noReplace.map(\.title))")
+        let tight = Completions.orderEnglishPopup(prefixMatches: [prefixRow], core: [fixRow, fixRow, keepRow],
+                                                  misspelled: true, canReplace: true, limit: 1)
+        check("limit 1 still keeps a fix", tight.count == 1 && tight[0].title == "receive", "\(tight.map(\.title))")
+
         precondition(fails == 0, "\(fails) autocorrect test(s) failed")
         print("All autocorrect tests passed")
     }

@@ -1054,6 +1054,17 @@ final class MBoardInputController: IMKInputController {
             return
         }
 
+        // "Keep" row: the typed spelling is intended. Insert nothing, stop autocorrect from
+        // touching it (this session) and learn it so it ranks as a known word.
+        if completion.action == .keep, activeLanguage == .english {
+            let typed = englishWord.isEmpty ? completion.title : englishWord
+            autocorrectRejected.insert(typed.lowercased())
+            LearnedWordStore.shared.record(typed, language: .english, previous: previousCompletedWord)
+            CandidatesPanel.shared.hide()
+            refreshLearnedWords()
+            return
+        }
+
         // Rewrite variants / confirm / error rows — never fall through to word-completion insert.
         if completion.isRewrite || completion.isNonInsertableRow || RewriteController.shared.isActive {
             let caret = caretScreenRect(from: client, markedLength: (displayText(composition.text) as NSString).length)
