@@ -25,7 +25,7 @@ swiftc -framework AppKit $B/SmartSuggester.swift $B/AISuggester.swift $B/AIUserL
 swiftc $CORE Tests/ArithmeticSuggestionTests.swift -o build/tests/arithmetic
 swiftc $CORE Tests/EnglishAutocorrectTests.swift -o build/tests/autocorrect
 # BurmeseWords.txt is loaded from Bundle.main, which for a bare tool is the binary folder
-cp $B/Resources/BurmeseWords.txt build/tests/
+cp $B/Resources/BurmeseWords.txt $B/Resources/BurmeseWordFreq.txt build/tests/
 ./build/tests/typing
 ./build/tests/suggest
 ./build/tests/learning

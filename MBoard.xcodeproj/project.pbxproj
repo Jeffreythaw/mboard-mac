@@ -20,6 +20,8 @@
 		BB0000100000000000000010 /* MBoard.icns in Resources */ = {isa = PBXBuildFile; fileRef = AA0000100000000000000010 /* MBoard.icns */; };
 		BB0000110000000000000011 /* BurmeseWords.txt in Resources */ = {isa = PBXBuildFile; fileRef = AA0000110000000000000011 /* BurmeseWords.txt */; };
 		BB0000120000000000000012 /* BurmeseWords-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = AA0000120000000000000012 /* BurmeseWords-LICENSE.txt */; };
+		BB0000470000000000000047 /* BurmeseWordFreq.txt in Resources */ = {isa = PBXBuildFile; fileRef = AA0000470000000000000047 /* BurmeseWordFreq.txt */; };
+		BB0000480000000000000048 /* BurmeseWordFreq-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = AA0000480000000000000048 /* BurmeseWordFreq-LICENSE.txt */; };
 		BB0000140000000000000014 /* SmartSuggester.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000140000000000000014 /* SmartSuggester.swift */; };
 		BB0000150000000000000015 /* AISuggester.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000150000000000000015 /* AISuggester.swift */; };
 		BB0000210000000000000021 /* StatusBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000210000000000000021 /* StatusBarController.swift */; };
@@ -64,6 +66,8 @@
 		AA0000100000000000000010 /* MBoard.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = MBoard.icns; sourceTree = "<group>"; };
 		AA0000110000000000000011 /* BurmeseWords.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = BurmeseWords.txt; sourceTree = "<group>"; };
 		AA0000120000000000000012 /* BurmeseWords-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "BurmeseWords-LICENSE.txt"; sourceTree = "<group>"; };
+		AA0000470000000000000047 /* BurmeseWordFreq.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = BurmeseWordFreq.txt; sourceTree = "<group>"; };
+		AA0000480000000000000048 /* BurmeseWordFreq-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "BurmeseWordFreq-LICENSE.txt"; sourceTree = "<group>"; };
 		AA0000130000000000000013 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AA0000140000000000000014 /* SmartSuggester.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartSuggester.swift; sourceTree = "<group>"; };
 		AA0000150000000000000015 /* AISuggester.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AISuggester.swift; sourceTree = "<group>"; };
@@ -182,6 +186,8 @@
 				AA0000160000000000000016 /* MasterpieceYayChanZin.ttf */,
 				AA0000110000000000000011 /* BurmeseWords.txt */,
 				AA0000120000000000000012 /* BurmeseWords-LICENSE.txt */,
+				AA0000470000000000000047 /* BurmeseWordFreq.txt */,
+				AA0000480000000000000048 /* BurmeseWordFreq-LICENSE.txt */,
 				AA0000300000000000000030 /* rewrite-config.json */,
 				AA0000190000000000000019 /* InfoPlist.strings */,
 			);
@@ -253,6 +259,8 @@
 				BB0000160000000000000016 /* MasterpieceYayChanZin.ttf in Resources */,
 				BB0000110000000000000011 /* BurmeseWords.txt in Resources */,
 				BB0000120000000000000012 /* BurmeseWords-LICENSE.txt in Resources */,
+				BB0000470000000000000047 /* BurmeseWordFreq.txt in Resources */,
+				BB0000480000000000000048 /* BurmeseWordFreq-LICENSE.txt in Resources */,
 				BB0000300000000000000030 /* rewrite-config.json in Resources */,
 				BB0000190000000000000019 /* InfoPlist.strings in Resources */,
 			);

@@ -103,3 +103,48 @@ struct EnglishAutocorrectUndo: Equatable {
     /// UTF-16 location where the corrected word starts in the host.
     let location: Int
 }
+
+/// Tracks whether the English word being typed belongs to an email address, URL, file path,
+/// @handle or similar run with no spaces (`jeff@gmail.com`, `example.com/docs`, `a_b`).
+/// Word suggestions, autocorrect and learning stay out of those: the popup used to cover the
+/// browser's own email autofill list, and autocorrect could "fix" `gmial` inside an address.
+struct EnglishTokenContext: Equatable {
+    /// True from the first glued letter until whitespace / Return / caret move.
+    private(set) var isTechnical = false
+    private var last: Character?
+
+    /// Characters that start a technical run outright.
+    static let technicalMarks: Set<Character> = ["@", "/", "\\", "_", "#", "~", "=", "&", "%", "+", "|", "<", ">", "^", "$"]
+    /// A word may follow these with no space and still be prose (`(word`, `"word`, `well-known`).
+    static let proseOpeners: Set<Character> = ["(", "[", "{", "\"", "'", "“", "‘", "«", "-", "–", "—", "*"]
+
+    /// Feed every character the user types in English mode (before the host inserts it).
+    mutating func typed(_ ch: Character) {
+        defer { last = ch }
+        if ch.isWhitespace || ch.isNewline {
+            isTechnical = false
+            return
+        }
+        if Self.technicalMarks.contains(ch) {
+            isTechnical = true
+            return
+        }
+        guard EnglishToken.part(ch) else { return }
+        // A word that starts glued to a non-space mark (`gmail` after `@`, `com` after `.`,
+        // `abc` after `123`) is part of a technical token, not prose.
+        if let prev = last, !EnglishToken.part(prev), !prev.isWhitespace, !Self.proseOpeners.contains(prev) {
+            isTechnical = true
+        }
+    }
+
+    /// Space / Return / Tab / caret move / click: next word starts fresh.
+    mutating func reset() {
+        isTechnical = false
+        last = nil
+    }
+
+    /// Convenience for tests: feed a whole string.
+    mutating func typed(_ text: String) {
+        for ch in text { typed(ch) }
+    }
+}

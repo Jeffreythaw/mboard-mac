@@ -46,6 +46,50 @@ import Foundation
         check("editDistance = 2", EnglishAutocorrect.editDistance("quikly", "quickly") == 1)
         check("matchCase keeps proper noun", EnglishAutocorrect.matchCase("Singapore", like: "singpore") == "Singapore")
 
+        // Email / URL / path context: no suggestions or autocorrect inside the token.
+        func technical(_ text: String) -> Bool {
+            var c = EnglishTokenContext()
+            c.typed(text)
+            return c.isTechnical
+        }
+        check("plain word is prose", !technical("hello"))
+        check("sentence is prose", !technical("see you tomorrow"))
+        check("email user part before @ is prose", !technical("jeff"))
+        check("email domain is technical", technical("jeff@gmail"))
+        check("email tld is technical", technical("jeff@gmail.co"))
+        check("dotted host is technical", technical("example.com"))
+        check("url path is technical", technical("https://site.com/do"))
+        check("underscore handle is technical", technical("my_name"))
+        check("space ends technical run", !technical("jeff@gmail.com and"))
+        check("hyphen word is prose", !technical("well-known"))
+        check("parenthesised word is prose", !technical("(hello"))
+        check("quoted word is prose", !technical("\"hello"))
+        var ctx = EnglishTokenContext()
+        ctx.typed("a@b")
+        ctx.reset()
+        ctx.typed("word")
+        check("reset clears technical", !ctx.isTechnical)
+
+        // Popup order: a misspelled word shows its fix first, then the typed spelling to keep.
+        let tok = EnglishToken(before: "recieve", after: "")!
+        let fixRow = Completion(title: "receive", suffix: "", action: .replace(tok))
+        let keepRow = Completion(title: "recieve", suffix: "", action: .keep)
+        let prefixRow = Completion(title: "recieves", suffix: "s", learned: true)
+        let ordered = Completions.orderEnglishPopup(prefixMatches: [prefixRow], core: [fixRow, keepRow],
+                                                    misspelled: true, canReplace: true, limit: 5)
+        check("misspelled: fix first", ordered.first?.title == "receive", "\(ordered.map(\.title))")
+        check("misspelled: keep second", ordered.dropFirst().first?.action == .keep, "\(ordered.map(\.title))")
+        let plain = Completions.orderEnglishPopup(prefixMatches: [prefixRow], core: [fixRow, keepRow],
+                                                  misspelled: false, canReplace: true, limit: 5)
+        check("valid prefix: completion first, no keep row", plain.first?.title == "recieves" && !plain.contains { $0.action == .keep },
+              "\(plain.map(\.title))")
+        let noReplace = Completions.orderEnglishPopup(prefixMatches: [], core: [fixRow, keepRow],
+                                                      misspelled: true, canReplace: false, limit: 5)
+        check("cannot replace: no fix rows", !noReplace.contains { $0.title == "receive" }, "\(noReplace.map(\.title))")
+        let tight = Completions.orderEnglishPopup(prefixMatches: [prefixRow], core: [fixRow, fixRow, keepRow],
+                                                  misspelled: true, canReplace: true, limit: 1)
+        check("limit 1 still keeps a fix", tight.count == 1 && tight[0].title == "receive", "\(tight.map(\.title))")
+
         precondition(fails == 0, "\(fails) autocorrect test(s) failed")
         print("All autocorrect tests passed")
     }
