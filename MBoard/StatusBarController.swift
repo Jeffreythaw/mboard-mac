@@ -532,13 +532,13 @@ final class StatusBarController: NSObject {
         m.addItem(applyItem)
 
         // Why Auto Grammar is (not) working here — it used to skip silently.
-        let statusItem = NSMenuItem(
+        let grammarStatusItem = NSMenuItem(
             title: "    " + AutoGrammarController.shared.statusLine(bundleID: lastApp, appName: appName),
             action: nil,
             keyEquivalent: ""
         )
-        statusItem.isEnabled = false
-        m.addItem(statusItem)
+        grammarStatusItem.isEnabled = false
+        m.addItem(grammarStatusItem)
 
         let cfgItem = NSMenuItem(title: "Configure AI Key…", action: #selector(handleOpenAIConfig), keyEquivalent: "")
         cfgItem.target = self
