@@ -146,6 +146,18 @@ final class CandidatesPanel: NSPanel {
     private(set) var items: [Completion] = []
     private(set) var selectedIndex: Int?
     var onPick: ((Completion) -> Void)?
+    /// Called after the panel closed itself because the user clicked elsewhere or switched apps,
+    /// so the input controller can drop in-flight suggestion work.
+    var onOutsideDismiss: (() -> Void)?
+    /// When true the panel ignores outside clicks (e.g. an AI Rewrite session that waits for the
+    /// user to select + copy text with the mouse).
+    var keepOpenOnOutsideClick: () -> Bool = { false }
+
+    /// After a click elsewhere, late async results (ranking refresh, AI completions, Auto Grammar)
+    /// must not pop the panel back up. Cleared on the next key the user types.
+    private(set) var isSuppressedUntilNextKey = false
+    private var globalClickMonitor: Any?
+    private var appActivationObserver: NSObjectProtocol?
 
     private let baseRowHeight: CGFloat = 34
     private let pad: CGFloat = 4
@@ -175,6 +187,16 @@ final class CandidatesPanel: NSPanel {
         container.layer?.borderWidth = 0.5
         container.layer?.borderColor = NSColor.separatorColor.cgColor
         contentView = container
+
+        appActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.dismissFromOutside()
+            }
+        }
     }
 
     override var canBecomeKey: Bool { false }
@@ -208,6 +230,7 @@ final class CandidatesPanel: NSPanel {
     }
 
     func show(_ completions: [Completion], near caretScreenRect: NSRect, preserveSelection: Bool = false) {
+        guard !isSuppressedUntilNextKey else { return }
         let capped = Array(completions.prefix(5))
         guard !capped.isEmpty else {
             hide()
@@ -262,7 +285,8 @@ final class CandidatesPanel: NSPanel {
             } else {
                 row.indexLabel.stringValue = "\(index + 1)"
             }
-            row.wordLabel.stringValue = item.title
+            // "Keep what I typed" row (beside a spelling fix) shows in quotes, like iOS / upstream.
+            row.wordLabel.stringValue = item.action == .keep ? "“\(item.title)”" : item.title
             row.wordLabel.toolTip = item.title
             row.accentRole = ToneAccent.role(
                 toneLabel: item.toneLabel,
@@ -285,12 +309,53 @@ final class CandidatesPanel: NSPanel {
         )
         setFrameOrigin(origin)
         orderFront(nil)
+        installClickMonitor()
     }
 
     func hide() {
+        removeClickMonitor()
         orderOut(nil)
         items = []
         selectedIndex = nil
+    }
+
+    /// Close now and keep closed until the user types again (mouse click in the text, a click in
+    /// another window or app, app switch). Fixes the popup staying on screen over an email
+    /// autofill list or a selection the user is trying to make with the mouse.
+    func dismissUntilNextKey() {
+        isSuppressedUntilNextKey = true
+        hide()
+    }
+
+    /// The user typed: suggestions may show again.
+    func noteKeyTyped() {
+        isSuppressedUntilNextKey = false
+    }
+
+    private func dismissFromOutside() {
+        guard isVisible, !keepOpenOnOutsideClick() else { return }
+        dismissUntilNextKey()
+        onOutsideDismiss?()
+    }
+
+    /// Global monitors see clicks delivered to OTHER apps only (never clicks on this panel), and
+    /// need no Accessibility permission for mouse events.
+    private func installClickMonitor() {
+        guard globalClickMonitor == nil else { return }
+        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.dismissFromOutside()
+            }
+        }
+    }
+
+    private func removeClickMonitor() {
+        if let monitor = globalClickMonitor {
+            NSEvent.removeMonitor(monitor)
+            globalClickMonitor = nil
+        }
     }
 
     func moveSelection(_ delta: Int) {

@@ -31,6 +31,8 @@ final class AutoGrammarController {
     private var pending: Pending?
     private var undoSlot: AutoGrammarUndoSlot?
     private var ownsActivityBadge = false
+    /// Short, text-free description of the last check (shown in the menu). Never sentence text.
+    private(set) var lastResult: String?
 
     /// Bundle id of the app MBoard last became active in (for the "Allow in <app>" menu item).
     private(set) var lastBundleID = ""
@@ -53,6 +55,30 @@ final class AutoGrammarController {
     }
 
     var canUndo: Bool { undoSlot != nil }
+
+    /// One menu line explaining what Auto Grammar does in the current app right now.
+    func statusLine(bundleID: String, appName: String) -> String {
+        let cfg = RewriteStore.shared.config
+        guard cfg.autoGrammarEnabled else { return "Status: off" }
+        guard !bundleID.isEmpty else { return "Status: click into a text field first" }
+        guard cfg.isAutoGrammarAllowed(bundleID: bundleID) else {
+            return canBeAllowed(bundleID: bundleID)
+                ? "Status: not allowed in \(appName) yet"
+                : "Status: blocked in \(appName) (privacy deny list)"
+        }
+        guard AISuggester.shared.isReady else { return "Status: needs an AI key (Configure AI Key…)" }
+        if health.isSuppressed(bundleID: bundleID) {
+            return "Status: paused — \(appName) won't let MBoard read its text (re-allow to retry)"
+        }
+        if let lastResult { return "Status: on · last check: \(lastResult)" }
+        return "Status: on · pause typing \(String(format: "%.1f", Double(cfg.autoGrammarIdleMs) / 1000)) s to check"
+    }
+
+    private func note(_ result: String) {
+        guard result != lastResult else { return }
+        lastResult = result
+        StatusBarController.shared.refreshMenu()
+    }
 
     // MARK: - Events from the input controller
 
@@ -200,6 +226,7 @@ final class AutoGrammarController {
         if allowed { list.append(bundleID) }
         cfg.autoGrammarAllowedBundleIDs = list
         RewriteStore.shared.save(cfg)
+        if allowed { health.recordSuccess(bundleID: bundleID) }  // re-allow = try again
         if !allowed { cancelAll() }
     }
 
@@ -244,6 +271,7 @@ final class AutoGrammarController {
         prepare()
         let sel = client.selectedRange()
         guard sel.location != NSNotFound, sel.length == 0, sel.location > 0 else {
+            note("text selected or caret unknown")
             AutoGrammarCounters.increment(.abortedRead)
             return
         }
@@ -252,6 +280,7 @@ final class AutoGrammarController {
         if docLen > sel.location,
            let after = client.attributedSubstring(from: NSRange(location: sel.location, length: 1))?.string,
            let c = after.first, !c.isNewline {
+            note("skipped (editing mid-text)")
             AutoGrammarCounters.increment(.skipMidText)
             return
         }
@@ -261,12 +290,14 @@ final class AutoGrammarController {
             from: NSRange(location: windowStart, length: windowLength)
         )?.string,
             (window as NSString).length == windowLength else {
+            note("app did not share its text")
             AutoGrammarCounters.increment(.abortedRead)
             health.recordAbort(bundleID: bundleID)
             return
         }
         // Too short / nothing typed on this line: normal, silent.
         guard let extracted = AutoGrammarSentence.extractCurrent(from: window) else {
+            note("sentence too short")
             AutoGrammarCounters.increment(.skipShort)
             return
         }
@@ -287,6 +318,11 @@ final class AutoGrammarController {
             aiReady: true,
             sentence: sentence
         ) {
+            switch skip {
+            case .blocked: note("skipped (email, link, path, secret-looking or too long)")
+            case .romanized: note("skipped (Romanized Burmese)")
+            default: note("skipped")
+            }
             AutoGrammarCounters.increment(.skippedGuard)
             AutoGrammarCounters.increment(AutoGrammarCounters.skipKey(skip))
             return
@@ -294,6 +330,7 @@ final class AutoGrammarController {
         limiter.maxPerMinute = cfg.autoGrammarMaxPerMinute
         guard limiter.tryAcquire(now: Date()) else {
             AutoGrammarCounters.increment(.skippedGuard)
+            note("rate limit reached (\(cfg.autoGrammarMaxPerMinute)/min)")
             AutoGrammarCounters.increment(.skipRateLimited)
             return
         }
@@ -333,6 +370,7 @@ final class AutoGrammarController {
             case .success(let text):
                 raw = text
             case .failure:
+                self.note("AI request failed (check key / network)")
                 AutoGrammarCounters.increment(.requestFailed)
                 return
             }
@@ -341,6 +379,7 @@ final class AutoGrammarController {
                 return
             }
             guard result.changed else {
+                self.note("no change needed")
                 AutoGrammarCounters.increment(.noChange)
                 return
             }
@@ -376,6 +415,7 @@ final class AutoGrammarController {
                     return
                 }
                 AutoGrammarCounters.increment(.shown)
+                self.note("suggested (Tab to apply)")
                 self.pending = p
                 present([.autoGrammar(restored)])
             }
@@ -400,6 +440,7 @@ final class AutoGrammarController {
         recent.insert(p.corrected)
         health.recordSuccess(bundleID: p.bundleID)
         AutoGrammarCounters.increment(.applied)
+        note("fixed")
         StatusBarController.shared.setRewriteActivity(.success)
         let undoGlyph = RewriteStore.shared.undoBinding().menuGlyph
         present([.autoGrammarNotice("Grammar fixed · \(undoGlyph) to undo")])
