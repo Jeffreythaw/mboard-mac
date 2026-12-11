@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
+- **Voice typing in Burmese (⌃⌥M), offline.** Press ⌃⌥M, speak, press ⌃⌥M again: MBoard recognises the phrase on this Mac with the freococo Burmese speech model (Conformer CTC, ONNX export by thura2, Apache 2.0) and types it at the caret. Esc, typing or a click cancels; one phrase is up to 20 s. The first use asks before a one-time ~110 MB download (model + Microsoft ONNX Runtime 1.24.2), both pinned and checked by SHA-256 and stored in `~/Library/Application Support/MBoard/Speech/` (menu: **Remove Speech Model**). Audio never leaves the Mac. Apple silicon only. macOS asks for Microphone access the first time. CI now runs the real model on a Burmese sample to check the ONNX Runtime binding.
 - **Tap-to-correct like upstream MBoard.** When the word you are typing is misspelled (and is not the start of a real word), the popup now shows the fix first (typo list, contraction, missed space such as `thankyou` → `thank you`, spelling guess) and then your exact spelling in quotes. Tab takes the fix; picking the quoted word keeps it, stops autocorrect from changing it and learns it.
 - **Auto Grammar tells you why it is quiet.** A new menu line under Auto Grammar shows its status in the current app: off, not allowed here, needs an AI key, paused because the app won't share its text, or the last check result (fixed, no change, skipped for email/link, rate limit, AI request failed). Allowing the app again clears a pause.
 - **Suggestion popup no longer sticks.** It now closes when you click anywhere (in the text field, in another window or app, or on a browser's email autofill list) or switch apps, and late results (ranking refresh, AI completions, Auto Grammar) can no longer pop it back until you type again. A click also commits composing Burmese. An AI Rewrite session stays open, since its clipboard path needs the mouse.
