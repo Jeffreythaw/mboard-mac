@@ -14,6 +14,7 @@ A native macOS Burmese (Myanmar Unicode) & English Input Method (`InputMethodKit
 
 - **Original MBoard Core**: Built on top of the Burmese composition engine, completion engine, and dictionary infrastructure from **[MBoard](https://github.com/eimg/mboard)** by **Ei Maung ([@eimg](https://github.com/eimg))**, licensed under the MIT License.
 - **Burmese Word List**: Derived from the ICU Burmese word-break dictionary (see `MBoard/Resources/BurmeseWords-LICENSE.txt`).
+- **Burmese Word Frequencies**: `MBoard/Resources/BurmeseWordFreq.txt` derived from [myWord](https://github.com/ye-kyaw-thu/myWord) by Ye Kyaw Thu (MIT; see `BurmeseWordFreq-LICENSE.txt`).
 - **Candidate Popup Font**: Masterpiece Yay Chan Zin (`MBoard/Resources/MasterpieceYayChanZin.ttf`).
 
 ## Features
