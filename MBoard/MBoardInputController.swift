@@ -32,6 +32,8 @@ final class MBoardInputController: IMKInputController {
     private var autocorrectRejected: Set<String> = []
     /// Intentional spellings from `LearnedWords.Ranking.personalCase` (EN only).
     private var learnedEnglishCase: [String: String] = [:]
+    /// Is the English word being typed part of an email / URL / path? (no suggestions there)
+    private var englishTokenContext = EnglishTokenContext()
 
     private var suggestionsEnabled: Bool {
         if UserDefaults.standard.object(forKey: Self.suggestionsPrefKey) == nil {
@@ -41,7 +43,10 @@ final class MBoardInputController: IMKInputController {
     }
 
     override func recognizedEvents(_ sender: Any!) -> Int {
-        Int(NSEvent.EventTypeMask.keyDown.rawValue)
+        // Mouse downs too: a click in the text (moving the caret, starting a selection, picking
+        // an autofill entry) must close the suggestion popup and commit composing Burmese.
+        let mask: NSEvent.EventTypeMask = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        return Int(mask.rawValue)
     }
 
     override func activateServer(_ sender: Any!) {
@@ -135,12 +140,21 @@ final class MBoardInputController: IMKInputController {
     }
 
     private func handleOnMain(_ event: NSEvent?, client sender: Any?) -> Bool {
-        guard let event, event.type == .keyDown,
-              let client = sender as? (IMKTextInput & NSObjectProtocol) else {
+        guard let event, let client = sender as? (IMKTextInput & NSObjectProtocol) else {
+            return false
+        }
+        switch event.type {
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            handleMouseDown(client: client)
+            return false  // never swallow the click: the host moves the caret / selects
+        case .keyDown:
+            break
+        default:
             return false
         }
         lastClient = client
         bindCandidateClick()
+        CandidatesPanel.shared.noteKeyTyped()
 
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let keyCode = Int(event.keyCode)
@@ -290,6 +304,32 @@ final class MBoardInputController: IMKInputController {
         }
     }
 
+    /// A click inside the client's text: the caret or selection is about to move under us, so
+    /// everything tied to the old caret is stale. Keep an active AI Rewrite session (Tier B asks
+    /// the user to select + copy with the mouse).
+    private func handleMouseDown(client: IMKTextInput & NSObjectProtocol) {
+        lastClient = client
+        if activeLanguage == .burmese {
+            commitPending(to: client)
+        }
+        resetBuffers(keepPreviousWord: false)
+        dropPendingSuggestionWork()
+        guard !RewriteController.shared.isActive else { return }
+        CandidatesPanel.shared.dismissUntilNextKey()
+    }
+
+    /// Stop every in-flight path that could repaint the popup (EN ranking / AI completions /
+    /// arithmetic / Auto Grammar idle timer + its suggestion row).
+    private func dropPendingSuggestionWork() {
+        AISuggester.shared.cancelPending()
+        englishGeneration &+= 1
+        autocorrectUndo = nil
+        let auto = AutoGrammarController.shared
+        auto.noteKeystroke()
+        auto.dismiss(countAsDismissed: false)
+        auto.hideNotice()
+    }
+
     /// Keys that change text (not navigation / Return / Tab / Esc).
     private static func isTextEditingKey(_ keyCode: Int) -> Bool {
         switch keyCode {
@@ -339,6 +379,7 @@ final class MBoardInputController: IMKInputController {
                 scheduleEnglishCandidates(for: client)
             } else {
                 clearPreviousWordContext()
+                englishTokenContext.reset()
                 CandidatesPanel.shared.hide()
             }
             return false
@@ -351,13 +392,22 @@ final class MBoardInputController: IMKInputController {
             CandidatesPanel.shared.hide()
             return false
         case kVK_Space:
+            let wasTechnical = englishTokenContext.isTechnical
             autocorrectEnglishWord(client: client)
             finalizeTypedEnglishWord()
-            scheduleEnglishNextWordCandidates(for: client)
+            englishTokenContext.reset()
+            if wasTechnical {
+                // No "next word" guesses after an email / URL.
+                clearPreviousWordContext()
+                CandidatesPanel.shared.hide()
+            } else {
+                scheduleEnglishNextWordCandidates(for: client)
+            }
             return false
         case kVK_Return, kVK_ANSI_KeypadEnter:
             autocorrectEnglishWord(client: client)
             finalizeTypedEnglishWord()
+            englishTokenContext.reset()
             clearPreviousWordContext()
             CandidatesPanel.shared.hide()
             return false
@@ -370,6 +420,7 @@ final class MBoardInputController: IMKInputController {
             CandidatesPanel.shared.hide()
             return false
         }
+        englishTokenContext.typed(ch)
 
         if EnglishToken.part(ch) {
             if englishWord.isEmpty && (ch == "'" || ch == "’") {
@@ -397,7 +448,8 @@ final class MBoardInputController: IMKInputController {
     /// already inserted the word; the separator is inserted after we return false. Replaces the
     /// word only when the host still shows exactly it right before the caret.
     private func autocorrectEnglishWord(client: IMKTextInput & NSObjectProtocol) {
-        guard EnglishAutocorrect.isEnabled, !englishWord.isEmpty, !IsSecureEventInputEnabled() else { return }
+        guard EnglishAutocorrect.isEnabled, !englishWord.isEmpty, !IsSecureEventInputEnabled(),
+              !englishTokenContext.isTechnical else { return }
         let typed = englishWord
         let learned = Set(learnedEnglish.map { $0.lowercased() })
         guard let fixed = EnglishAutocorrect.correction(
@@ -414,8 +466,8 @@ final class MBoardInputController: IMKInputController {
         guard client.attributedSubstring(from: range)?.string == typed else { return }
         if range.location > 0,
            let before = client.attributedSubstring(from: NSRange(location: range.location - 1, length: 1))?.string,
-           let c = before.first, c.isLetter || c.isNumber {
-            return  // not a whole word in the host (we missed the start)
+           let c = before.first, c.isLetter || c.isNumber || "@./\\:_#~".contains(c) {
+            return  // not a whole word in the host (we missed the start, or it is an email / URL)
         }
         client.insertText(fixed, replacementRange: range)
         englishWord = fixed
@@ -447,7 +499,8 @@ final class MBoardInputController: IMKInputController {
     }
 
     private func finalizeTypedEnglishWord() {
-        guard englishWord.count >= 2 else {
+        // Never learn pieces of an email / URL ("gmail", "com") as words.
+        guard englishWord.count >= 2, !englishTokenContext.isTechnical else {
             englishWord = ""
             return
         }
@@ -465,7 +518,7 @@ final class MBoardInputController: IMKInputController {
         let snapshotWord = englishWord
         let prevWord = previousCompletedWord
 
-        guard suggestionsEnabled, snapshotWord.count >= 2 else {
+        guard suggestionsEnabled, snapshotWord.count >= 2, !englishTokenContext.isTechnical else {
             CandidatesPanel.shared.hide()
             return
         }
@@ -934,6 +987,8 @@ final class MBoardInputController: IMKInputController {
     }
 
     private func invokeAIRewrite(client: IMKTextInput & NSObjectProtocol) {
+        // Explicit request: allowed even right after a click closed the popup.
+        CandidatesPanel.shared.noteKeyTyped()
         if !AISuggester.shared.isReady {
             openAIConfig(nil)
             return
@@ -1000,10 +1055,20 @@ final class MBoardInputController: IMKInputController {
     // MARK: - Candidate Application & Merging
 
     private func bindCandidateClick() {
-        CandidatesPanel.shared.onPick = { [weak self] completion in
+        let panel = CandidatesPanel.shared
+        panel.onPick = { [weak self] completion in
             guard let self, let active = self.lastClient else { return }
             self.applyCompletion(completion, to: active)
         }
+        panel.onOutsideDismiss = { [weak self] in
+            guard let self else { return }
+            if self.activeLanguage == .burmese, let client = self.lastClient {
+                self.commitPending(to: client)
+            }
+            self.resetBuffers(keepPreviousWord: false)
+            self.dropPendingSuggestionWork()
+        }
+        panel.keepOpenOnOutsideClick = { RewriteController.shared.isActive }
     }
 
     private func applyCompletion(_ completion: Completion, to client: IMKTextInput & NSObjectProtocol) {
@@ -1022,6 +1087,17 @@ final class MBoardInputController: IMKInputController {
 
         if completion.isArithmetic {
             applyArithmeticCompletion(completion, to: client)
+            return
+        }
+
+        // "Keep" row: the typed spelling is intended. Insert nothing, stop autocorrect from
+        // touching it (this session) and learn it so it ranks as a known word.
+        if completion.action == .keep, activeLanguage == .english {
+            let typed = englishWord.isEmpty ? completion.title : englishWord
+            autocorrectRejected.insert(typed.lowercased())
+            LearnedWordStore.shared.record(typed, language: .english, previous: previousCompletedWord)
+            CandidatesPanel.shared.hide()
+            refreshLearnedWords()
             return
         }
 
@@ -1356,6 +1432,7 @@ final class MBoardInputController: IMKInputController {
     private func resetBuffers(keepPreviousWord: Bool) {
         committedWordPrefix = ""
         englishWord = ""
+        englishTokenContext.reset()
         if !keepPreviousWord {
             clearPreviousWordContext()
         }

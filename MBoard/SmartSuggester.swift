@@ -541,6 +541,7 @@ final class SmartSuggester {
         }
 
         // 3. Typos / contractions / joined phrases / keep (learned passed for known gating).
+        //    A misspelled word puts its fixes first, with the typed spelling as a "keep" row.
         let coreChoices = Completions.englishSuggestions(
             token,
             apple: combinedApple,
@@ -549,12 +550,23 @@ final class SmartSuggester {
             allCaps: wordPrefix.count > 1 && wordPrefix == wordPrefix.uppercased(),
             personalCase: personalCase
         )
-        for item in coreChoices where !item.keepsSpelling && results.count < limit {
-            if !canReplace, case .replace = item.action { continue }
-            if seen.insert(item.title.lowercased()).inserted {
-                results.append(item)
-            }
+        // Still a prefix of a real word ("recie" → receive)? Then it is not a typo yet: keep
+        // completions first so Tab does not jump to a guess like "recipe".
+        let extendsToWord = (combinedApple + learned).contains {
+            let c = $0.lowercased()
+            return c.count > lower.count && c.hasPrefix(lower)
         }
+        let wordIsMisspelled = misspelled.location != NSNotFound
+            && !extendsToWord
+            && !learned.contains { $0.lowercased() == lower }
+        results = Completions.orderEnglishPopup(
+            prefixMatches: results,
+            core: coreChoices,
+            misspelled: wordIsMisspelled,
+            canReplace: canReplace,
+            limit: limit
+        )
+        seen = Set([lower] + results.map { $0.title.lowercased() })
 
         // 4. Fill up to `limit` from ranked work vocab, then NSSpellChecker.
         for comp in combinedApple where results.count < limit {

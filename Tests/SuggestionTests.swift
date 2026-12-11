@@ -292,6 +292,14 @@ import Foundation
         ).map(\.title)
         check("learned outranks conversational/dict", blended.first == learnedWin, "\(blended)")
 
+        // Corpus frequency (BurmeseWordFreq.txt) lifts everyday words over rare dictionary entries.
+        let freqKyay = Completions.burmeseDictionaryMatches("ကျေး")
+        check("freq ကျေး -> ကျေးဇူး first", freqKyay.first == "ကျေးဇူး", "\(freqKyay)")
+        let freqMyan = Completions.burmeseDictionaryMatches("မြန်")
+        check("freq မြန် -> မြန်မာ first", freqMyan.first == "မြန်မာ", "\(freqMyan)")
+        let freqSa = Completions.burmeseDictionaryMatches("စာ")
+        check("freq စာ -> စာအုပ် in top 6", freqSa.contains("စာအုပ်"), "\(freqSa)")
+
         precondition(fails == 0, "\(fails) suggestion test(s) failed")
         print("All suggestion tests passed")
     }
