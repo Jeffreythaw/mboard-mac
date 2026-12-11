@@ -178,7 +178,7 @@ final class LearnedWordStore: @unchecked Sendable {
         update { $0.forget(word, language: language) }
     }
 
-    private func update(_ change: @escaping (inout LearnedWords) -> Void) {
+    private func update(_ change: @escaping @Sendable (inout LearnedWords) -> Void) {
         Self.queue.async {
             self.withStorage(fallback: ()) { url in
                 var words = try self.load(from: url)
