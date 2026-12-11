@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Suggestion popup no longer sticks.** It now closes when you click anywhere (in the text field, in another window or app, or on a browser's email autofill list) or switch apps, and late results (ranking refresh, AI completions, Auto Grammar) can no longer pop it back until you type again. A click also commits composing Burmese. An AI Rewrite session stays open, since its clipboard path needs the mouse.
+- **No word suggestions, autocorrect or learning inside email addresses, URLs and paths** (`jeff@gmail.com`, `site.com/docs`, `my_name`). The popup used to cover the email autofill list, and autocorrect could change `gmial` inside an address.
 - **English autocorrect as you type.** When you finish a word (Space, Return or `. , ! ? ; : ) "`), MBoard fixes it on the spot, offline: the curated office/engineering typo list (`teh` → the, `recieve` → receive), unambiguous contractions (`dont` → don't, `im` → I'm), `i` → I, and the macOS spelling dictionary's autocorrection (max 1 edit for ≤4-letter words, 2 otherwise; single words only). Acronyms (HVAC), inner capitals (iPhone) and your learned words are left alone. **Backspace right after** restores what you typed and MBoard stops correcting that word for the session. Secure Input fields are skipped. Menu: **Auto-correct Spelling (English)** (on by default). Works together with Auto Grammar, which then gets already-corrected words for its sentence-level fix.
 - Auto Grammar: two new numeric counters, `skipMidText` and `skipShort`, so silent non-sends can be told apart.
 

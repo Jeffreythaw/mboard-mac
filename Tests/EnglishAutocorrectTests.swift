@@ -46,6 +46,30 @@ import Foundation
         check("editDistance = 2", EnglishAutocorrect.editDistance("quikly", "quickly") == 1)
         check("matchCase keeps proper noun", EnglishAutocorrect.matchCase("Singapore", like: "singpore") == "Singapore")
 
+        // Email / URL / path context: no suggestions or autocorrect inside the token.
+        func technical(_ text: String) -> Bool {
+            var c = EnglishTokenContext()
+            c.typed(text)
+            return c.isTechnical
+        }
+        check("plain word is prose", !technical("hello"))
+        check("sentence is prose", !technical("see you tomorrow"))
+        check("email user part before @ is prose", !technical("jeff"))
+        check("email domain is technical", technical("jeff@gmail"))
+        check("email tld is technical", technical("jeff@gmail.co"))
+        check("dotted host is technical", technical("example.com"))
+        check("url path is technical", technical("https://site.com/do"))
+        check("underscore handle is technical", technical("my_name"))
+        check("space ends technical run", !technical("jeff@gmail.com and"))
+        check("hyphen word is prose", !technical("well-known"))
+        check("parenthesised word is prose", !technical("(hello"))
+        check("quoted word is prose", !technical("\"hello"))
+        var ctx = EnglishTokenContext()
+        ctx.typed("a@b")
+        ctx.reset()
+        ctx.typed("word")
+        check("reset clears technical", !ctx.isTechnical)
+
         precondition(fails == 0, "\(fails) autocorrect test(s) failed")
         print("All autocorrect tests passed")
     }
