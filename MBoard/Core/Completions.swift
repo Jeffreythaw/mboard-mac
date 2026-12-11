@@ -453,6 +453,46 @@ enum Completions {
         return Completion(title: title, suffix: "", action: .replace(token))
     }
 
+    /// Popup order for an English word (mac IMK). When the typed word is misspelled and the
+    /// offline rules have a fix (typo list, contraction, missed space, dictionary guess), the
+    /// fixes come FIRST, followed by the exact typed spelling as a "keep" row, then prefix
+    /// completions. Otherwise prefix completions (learned / bigram / AI) lead as before.
+    /// Like upstream MBoard: a correction is something you pick, the typed word stays one tap away.
+    static func orderEnglishPopup(
+        prefixMatches: [Completion],
+        core: [Completion],
+        misspelled: Bool,
+        canReplace: Bool,
+        limit: Int
+    ) -> [Completion] {
+        func isReplace(_ c: Completion) -> Bool {
+            if case .replace = c.action { return true }
+            return false
+        }
+        var results: [Completion] = []
+        var seen = Set<String>()
+        func add(_ c: Completion) {
+            guard results.count < limit, seen.insert(c.title.lowercased()).inserted else { return }
+            results.append(c)
+        }
+        let fixes = canReplace ? core.filter(isReplace) : []
+        if misspelled, !fixes.isEmpty {
+            for c in fixes.prefix(max(1, limit - 1)) { add(c) }
+            if limit >= 2, let keep = core.first(where: { $0.action == .keep }) {
+                add(keep)  // fixes used at most limit - 1 slots, so this always fits
+            }
+            for c in prefixMatches { add(c) }
+            for c in core where !c.keepsSpelling && !isReplace(c) { add(c) }
+            return results
+        }
+        for c in prefixMatches { add(c) }
+        for c in core where !c.keepsSpelling {
+            if !canReplace, isReplace(c) { continue }
+            add(c)
+        }
+        return results
+    }
+
     static func englishSuggestions(_ token: EnglishToken, apple: [String], guesses: [String],
                                    learned: [String], allCaps: Bool, personalCase: [String: String] = [:]) -> [Completion] {
         let source = token.word
