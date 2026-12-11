@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ./scripts/check-naming.sh
 B=MBoard
-CORE=($B/Core/AccentRole.swift $B/Core/RewriteActivity.swift $B/Core/KeyboardIconAnimation.swift $B/Core/AIKeyPool.swift $B/Core/BurmeseComposition.swift $B/Core/Completions.swift $B/Core/KeyboardLayout.swift $B/Core/LearnedWords.swift $B/Core/TextReplacements.swift $B/Core/ArithmeticSuggestion.swift $B/Core/RewriteMasking.swift $B/Core/RewriteSecretGuard.swift $B/Core/RewritePrompt.swift $B/Core/RewriteConfig.swift $B/Core/RewriteResponse.swift $B/Core/AutoGrammar.swift $B/Core/EnglishAutocorrect.swift)
+CORE=($B/Core/AccentRole.swift $B/Core/RewriteActivity.swift $B/Core/KeyboardIconAnimation.swift $B/Core/AIKeyPool.swift $B/Core/BurmeseComposition.swift $B/Core/Completions.swift $B/Core/KeyboardLayout.swift $B/Core/LearnedWords.swift $B/Core/TextReplacements.swift $B/Core/ArithmeticSuggestion.swift $B/Core/RewriteMasking.swift $B/Core/RewriteSecretGuard.swift $B/Core/RewritePrompt.swift $B/Core/RewriteConfig.swift $B/Core/RewriteResponse.swift $B/Core/AutoGrammar.swift $B/Core/EnglishAutocorrect.swift $B/Core/SpeechDecoding.swift)
 mkdir -p build/tests
 # Foundation-only rewrite suite (runs on Linux CI agents without AppKit)
 swiftc $B/Core/AccentRole.swift $B/Core/RewriteActivity.swift $B/Core/KeyboardIconAnimation.swift $B/Core/AIKeyPool.swift $B/Core/RewriteMasking.swift $B/Core/RewriteSecretGuard.swift $B/Core/RewritePrompt.swift $B/Core/RewriteConfig.swift $B/Core/RewriteResponse.swift Tests/RewriteTests.swift -o build/tests/rewrite
@@ -11,6 +11,9 @@ swiftc $B/Core/AccentRole.swift $B/Core/RewriteActivity.swift $B/Core/KeyboardIc
 # Foundation-only Auto Grammar suite (opt-in sentence correction; no network)
 swiftc $B/Core/AccentRole.swift $B/Core/RewriteActivity.swift $B/Core/KeyboardIconAnimation.swift $B/Core/AIKeyPool.swift $B/Core/RewriteMasking.swift $B/Core/RewriteSecretGuard.swift $B/Core/RewritePrompt.swift $B/Core/RewriteConfig.swift $B/Core/RewriteResponse.swift $B/Core/AutoGrammar.swift Tests/AutoGrammarTests.swift -o build/tests/autogrammar
 ./build/tests/autogrammar
+# Foundation-only voice typing decoder suite (CTC + bundled vocabulary)
+swiftc $B/Core/SpeechDecoding.swift Tests/SpeechDecodingTests.swift -o build/tests/speechdecode
+./build/tests/speechdecode $B/Resources/SpeechVocab.json
 # Remaining suites need macOS frameworks (Carbon / AppKit) or Core types that pull KeyboardLayout/CGFloat
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "Skipping AppKit/Carbon/arithmetic suites on $(uname -s) — rewrite + auto-grammar suites passed"

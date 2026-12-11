@@ -79,6 +79,7 @@ final class MBoardInputController: IMKInputController {
     }
 
     override func deactivateServer(_ sender: Any!) {
+        SpeechInput.shared.cancel()
         AISuggester.shared.cancelPending()
         RewriteController.shared.cancel()
         AutoGrammarController.shared.cancelAll()
@@ -126,6 +127,31 @@ final class MBoardInputController: IMKInputController {
         lastClient = client
         bindCandidateClick()
         CandidatesPanel.shared.noteKeyTyped()
+
+        let keyFlags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        // Voice typing (⌃⌥M): toggle listen / stop. While listening, Esc cancels and any other
+        // key cancels and is typed normally.
+        let speech = SpeechInput.shared
+        if Int(event.keyCode) == kVK_ANSI_M,
+           keyFlags.contains(.control), keyFlags.contains(.option),
+           !keyFlags.contains(.command), !keyFlags.contains(.shift) {
+            bindSpeech(to: client)
+            if speech.state == .idle {
+                commitPending(to: client)
+                resetBuffers(keepPreviousWord: false)
+                dropPendingSuggestionWork()
+            }
+            speech.toggle()
+            return true
+        }
+        if speech.isListening || speech.state == .transcribing {
+            speech.cancel()
+            if Int(event.keyCode) == kVK_Escape { return true }
+        } else if CandidatesPanel.shared.acceptTabCandidate()?.isSpeechStatus == true {
+            // Leftover voice-typing message: close it so keys behave normally.
+            CandidatesPanel.shared.hide()
+            if Int(event.keyCode) == kVK_Escape { return true }
+        }
 
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let keyCode = Int(event.keyCode)
@@ -280,6 +306,7 @@ final class MBoardInputController: IMKInputController {
     /// the user to select + copy with the mouse).
     private func handleMouseDown(client: IMKTextInput & NSObjectProtocol) {
         lastClient = client
+        SpeechInput.shared.cancel()
         if activeLanguage == .burmese {
             commitPending(to: client)
         }
@@ -758,6 +785,25 @@ final class MBoardInputController: IMKInputController {
         rewriteItem.target = self
         m.addItem(rewriteItem)
 
+        let speech = SpeechInput.shared
+        let voiceItem = NSMenuItem(
+            title: speech.isListening ? "Stop Voice Typing (⌃⌥M)" : "Voice Typing – မြန်မာ (⌃⌥M)",
+            action: #selector(toggleVoiceTyping(_:)),
+            keyEquivalent: ""
+        )
+        voiceItem.target = self
+        voiceItem.isEnabled = SpeechInput.isSupportedMac && speech.state != .downloading && speech.state != .transcribing
+        voiceItem.toolTip = "Speak Burmese and MBoard types it. Runs offline on this Mac."
+        m.addItem(voiceItem)
+        let voiceStatus = NSMenuItem(title: "    " + speech.menuStatus, action: nil, keyEquivalent: "")
+        voiceStatus.isEnabled = false
+        m.addItem(voiceStatus)
+        if speech.assetsInstalled && !speech.isBusy {
+            let removeItem = NSMenuItem(title: "    Remove Speech Model (frees ~115 MB)", action: #selector(removeSpeechModel(_:)), keyEquivalent: "")
+            removeItem.target = self
+            m.addItem(removeItem)
+        }
+
         let setupAIItem = NSMenuItem(
             title: "Configure AI Key…",
             action: #selector(openAIConfig(_:)),
@@ -1025,6 +1071,7 @@ final class MBoardInputController: IMKInputController {
             self.applyCompletion(completion, to: active)
         }
         panel.onOutsideDismiss = { [weak self] in
+            SpeechInput.shared.cancel()
             guard let self else { return }
             if self.activeLanguage == .burmese, let client = self.lastClient {
                 self.commitPending(to: client)
@@ -1035,7 +1082,51 @@ final class MBoardInputController: IMKInputController {
         panel.keepOpenOnOutsideClick = { RewriteController.shared.isActive }
     }
 
+    /// Voice typing draws its status row at this client's caret and inserts the phrase here.
+    private func bindSpeech(to client: IMKTextInput & NSObjectProtocol) {
+        let speech = SpeechInput.shared
+        speech.present = { [weak self, client] row in
+            guard let self else { return }
+            CandidatesPanel.shared.noteKeyTyped()
+            let caret = self.caretScreenRect(from: client, markedLength: 0)
+            CandidatesPanel.shared.show([row], near: caret)
+        }
+        speech.dismissPanel = {
+            if CandidatesPanel.shared.acceptTabCandidate()?.isSpeechStatus == true {
+                CandidatesPanel.shared.hide()
+            }
+        }
+        speech.insert = { [weak self, client] text in
+            guard let self else { return }
+            self.commitPending(to: client)
+            self.resetBuffers(keepPreviousWord: false)
+            client.insertText(text, replacementRange: self.notFoundRange)
+        }
+    }
+
+    @objc private func toggleVoiceTyping(_ sender: Any?) {
+        guard let client = lastClient else {
+            SpeechInput.shared.toggle()  // still offers the download / shows why it can't run
+            return
+        }
+        bindSpeech(to: client)
+        SpeechInput.shared.toggle()
+    }
+
+    @objc private func removeSpeechModel(_ sender: Any?) {
+        SpeechInput.shared.removeAssets()
+    }
+
     private func applyCompletion(_ completion: Completion, to client: IMKTextInput & NSObjectProtocol) {
+        // Voice typing status row: clicking / Tab stops listening (and recognises), else closes.
+        if completion.isSpeechStatus {
+            if SpeechInput.shared.isListening {
+                SpeechInput.shared.toggle()
+            } else if !SpeechInput.shared.isBusy {
+                CandidatesPanel.shared.hide()
+            }
+            return
+        }
         AISuggester.shared.cancelPending()
         englishGeneration &+= 1
 

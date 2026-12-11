@@ -14,6 +14,7 @@ A native macOS Burmese (Myanmar Unicode) & English Input Method (`InputMethodKit
 
 - **Original MBoard Core**: Built on top of the Burmese composition engine, completion engine, and dictionary infrastructure from **[MBoard](https://github.com/eimg/mboard)** by **Ei Maung ([@eimg](https://github.com/eimg))**, licensed under the MIT License.
 - **Burmese Word List**: Derived from the ICU Burmese word-break dictionary (see `MBoard/Resources/BurmeseWords-LICENSE.txt`).
+- **Voice Typing model**: [freococo/myanmar_asr](https://huggingface.co/freococo/myanmar_asr) by freococo, ONNX export [thura2/freococo-myanmar-asr-onnx](https://huggingface.co/thura2/freococo-myanmar-asr-onnx) (Apache 2.0), run with Microsoft ONNX Runtime (MIT). Downloaded on first use; see `MBoard/Resources/Speech-NOTICE.txt`.
 - **Candidate Popup Font**: Masterpiece Yay Chan Zin (`MBoard/Resources/MasterpieceYayChanZin.ttf`).
 
 ## Features
@@ -44,8 +45,8 @@ zsh ./install.sh && killall TextInputMenuAgent 2>/dev/null || true
 
 ```zsh
 # After a Release build of MBoard.app:
-zsh ./scripts/build-pkg.sh v0.5.3
-# → build/MBoard-v0.5.3.pkg  (embeds build/mboard-register; postinstall logs to /tmp/mboard-install.log)
+zsh ./scripts/build-pkg.sh v0.6.0
+# → build/MBoard-v0.6.0.pkg  (embeds build/mboard-register; postinstall logs to /tmp/mboard-install.log)
 ```
 
 **Signing caveat:** release scripts ad-hoc sign with `codesign --sign -`; the `.pkg` is **not** notarized. On another Mac, Gatekeeper will block a normal double-click — right-click → **Open** the first time. Shipping to end users needs an Apple Developer ID, `productsign`, and `notarytool`.

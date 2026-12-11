@@ -16,6 +16,22 @@ jobs:
       - name: Run test suites and naming guard
         run: ./run_tests.sh
 
+      - name: Voice typing smoke test (real ONNX Runtime + model)
+        run: |
+          set -euo pipefail
+          mkdir -p build/speech && cd build/speech
+          curl -fsSL --retry 3 -o ort.tgz https://github.com/microsoft/onnxruntime/releases/download/v1.24.2/onnxruntime-osx-arm64-1.24.2.tgz
+          echo "0af4fa503e8ea285245b47ee42d0a7461b8156a81270857da0c1d4ecf858abde  ort.tgz" | shasum -a 256 -c
+          tar -xzf ort.tgz onnxruntime-osx-arm64-1.24.2/lib/libonnxruntime.1.24.2.dylib
+          curl -fsSL --retry 3 -o model.onnx https://huggingface.co/thura2/freococo-myanmar-asr-onnx/resolve/e5041e673745d9fcd62872710820c22d8ccb9307/freococo.onnx
+          echo "07f445eb6fd7b558e3d59accd8bdbd579f4af13ef15cd2efb8d271eca0209a3c  model.onnx" | shasum -a 256 -c
+          curl -fsSL --retry 3 -o example.mp3 https://huggingface.co/freococo/myanmar_asr/resolve/e40d48e354f6ee1b8e15e4fc513cfba7d624e80a/example.mp3
+          echo "95a05898f25ec3e5a150710efe4c4032f678b6367c1236645ea057238bb3a140  example.mp3" | shasum -a 256 -c
+          afconvert -f WAVE -d LEF32@16000 -c 1 example.mp3 example.wav
+          cd ../..
+          swiftc -framework AVFoundation MBoard/Core/SpeechDecoding.swift MBoard/OnnxSpeechRuntime.swift Tests/SpeechSmoke.swift -o build/speech/smoke
+          ./build/speech/smoke build/speech/onnxruntime-osx-arm64-1.24.2/lib/libonnxruntime.1.24.2.dylib build/speech/model.onnx MBoard/Resources/SpeechVocab.json build/speech/example.wav
+
       - name: Build MBoard (Release)
         run: |
           xcodebuild -project MBoard.xcodeproj \

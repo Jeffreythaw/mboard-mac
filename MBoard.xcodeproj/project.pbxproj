@@ -47,6 +47,12 @@
 		BB0000180000000000000018 /* MBoardMY.tiff in Resources */ = {isa = PBXBuildFile; fileRef = AA0000180000000000000018 /* MBoardMY.tiff */; };
 		BB0000220000000000000022 /* MBoardMenu.tiff in Resources */ = {isa = PBXBuildFile; fileRef = AA0000220000000000000022 /* MBoardMenu.tiff */; };
 		BB0000190000000000000019 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = AA0000190000000000000019 /* InfoPlist.strings */; };
+		BB0000500000000000000050 /* SpeechDecoding.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000500000000000000050 /* SpeechDecoding.swift */; };
+		BB0000510000000000000051 /* OnnxSpeechRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000510000000000000051 /* OnnxSpeechRuntime.swift */; };
+		BB0000520000000000000052 /* SpeechInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000520000000000000052 /* SpeechInput.swift */; };
+		BB0000530000000000000053 /* SpeechVocab.json in Resources */ = {isa = PBXBuildFile; fileRef = AA0000530000000000000053 /* SpeechVocab.json */; };
+		BB0000540000000000000054 /* Speech-NOTICE.txt in Resources */ = {isa = PBXBuildFile; fileRef = AA0000540000000000000054 /* Speech-NOTICE.txt */; };
+		BB0000550000000000000055 /* Speech-Model-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = AA0000550000000000000055 /* Speech-Model-LICENSE.txt */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -92,6 +98,12 @@
 		AA0000220000000000000022 /* MBoardMenu.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = MBoardMenu.tiff; sourceTree = "<group>"; };
 		AA0000200000000000000020 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		CC0000010000000000000001 /* MBoard.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MBoard.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000500000000000000050 /* SpeechDecoding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechDecoding.swift; sourceTree = "<group>"; };
+		AA0000510000000000000051 /* OnnxSpeechRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnnxSpeechRuntime.swift; sourceTree = "<group>"; };
+		AA0000520000000000000052 /* SpeechInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechInput.swift; sourceTree = "<group>"; };
+		AA0000530000000000000053 /* SpeechVocab.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = SpeechVocab.json; sourceTree = "<group>"; };
+		AA0000540000000000000054 /* Speech-NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Speech-NOTICE.txt"; sourceTree = "<group>"; };
+		AA0000550000000000000055 /* Speech-Model-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Speech-Model-LICENSE.txt"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -125,6 +137,8 @@
 				AA0000150000000000000015 /* AISuggester.swift */,
 				AA0000210000000000000021 /* StatusBarController.swift */,
 				AA0000230000000000000023 /* UpdateChecker.swift */,
+				AA0000520000000000000052 /* SpeechInput.swift */,
+				AA0000510000000000000051 /* OnnxSpeechRuntime.swift */,
 				AA0000240000000000000024 /* AIUserLearner.swift */,
 				AA0000250000000000000025 /* RewriteStore.swift */,
 				AA0000260000000000000026 /* RewriteController.swift */,
@@ -164,6 +178,7 @@
 				AA0000290000000000000029 /* RewriteResponse.swift */,
 				AA0000390000000000000039 /* RewritePrompt.swift */,
 				AA0000400000000000000040 /* AutoGrammar.swift */,
+				AA0000500000000000000050 /* SpeechDecoding.swift */,
 				AA0000490000000000000049 /* EnglishAutocorrect.swift */,
 			);
 			path = Core;
@@ -180,6 +195,9 @@
 				AA0000110000000000000011 /* BurmeseWords.txt */,
 				AA0000120000000000000012 /* BurmeseWords-LICENSE.txt */,
 				AA0000300000000000000030 /* rewrite-config.json */,
+				AA0000550000000000000055 /* Speech-Model-LICENSE.txt */,
+				AA0000540000000000000054 /* Speech-NOTICE.txt */,
+				AA0000530000000000000053 /* SpeechVocab.json */,
 				AA0000190000000000000019 /* InfoPlist.strings */,
 			);
 			path = Resources;
@@ -251,6 +269,9 @@
 				BB0000110000000000000011 /* BurmeseWords.txt in Resources */,
 				BB0000120000000000000012 /* BurmeseWords-LICENSE.txt in Resources */,
 				BB0000300000000000000030 /* rewrite-config.json in Resources */,
+				BB0000550000000000000055 /* Speech-Model-LICENSE.txt in Resources */,
+				BB0000540000000000000054 /* Speech-NOTICE.txt in Resources */,
+				BB0000530000000000000053 /* SpeechVocab.json in Resources */,
 				BB0000190000000000000019 /* InfoPlist.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -270,6 +291,8 @@
 				BB0000150000000000000015 /* AISuggester.swift in Sources */,
 				BB0000210000000000000021 /* StatusBarController.swift in Sources */,
 				BB0000230000000000000023 /* UpdateChecker.swift in Sources */,
+				BB0000520000000000000052 /* SpeechInput.swift in Sources */,
+				BB0000510000000000000051 /* OnnxSpeechRuntime.swift in Sources */,
 				BB0000240000000000000024 /* AIUserLearner.swift in Sources */,
 				BB0000250000000000000025 /* RewriteStore.swift in Sources */,
 				BB0000260000000000000026 /* RewriteController.swift in Sources */,
@@ -291,6 +314,7 @@
 				BB0000290000000000000029 /* RewriteResponse.swift in Sources */,
 				BB0000390000000000000039 /* RewritePrompt.swift in Sources */,
 				BB0000400000000000000040 /* AutoGrammar.swift in Sources */,
+				BB0000500000000000000050 /* SpeechDecoding.swift in Sources */,
 				BB0000490000000000000049 /* EnglishAutocorrect.swift in Sources */,
 				BB0000410000000000000041 /* AutoGrammarController.swift in Sources */,
 			);
@@ -359,7 +383,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -368,7 +392,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.5.3;
+				MARKETING_VERSION = 0.6.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jeffreythaw.inputmethod.MBoard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -382,7 +406,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -391,7 +415,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.5.3;
+				MARKETING_VERSION = 0.6.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jeffreythaw.inputmethod.MBoard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;

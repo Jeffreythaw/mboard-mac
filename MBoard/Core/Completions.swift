@@ -101,6 +101,14 @@ struct Completion: Equatable {
         )
     }
 
+    /// Voice typing status row ("listening…", "recognising…", errors). Never inserts text;
+    /// clicking it stops listening.
+    static func speechStatus(_ message: String) -> Completion {
+        Completion(title: message, suffix: "", isActionRow: true, action: .rewriteAction("speech"))
+    }
+
+    var isSpeechStatus: Bool { action == .rewriteAction("speech") }
+
     static func rewriteGuidance(_ message: String, actionID: String = "dismiss") -> Completion {
         Completion(
             title: message,

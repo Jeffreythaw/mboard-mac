@@ -1,0 +1,14 @@
+MBoard Voice Typing (Burmese)
+
+Speech recognition model: freococo/myanmar_asr by freococo (Apache License 2.0)
+https://huggingface.co/freococo/myanmar_asr
+ONNX export by thura2 (Apache License 2.0)
+https://huggingface.co/thura2/freococo-myanmar-asr-onnx
+SpeechVocab.json is the model's unchanged vocabulary. See Speech-Model-LICENSE.txt.
+
+The model and ONNX Runtime are downloaded on first use, after you confirm, and verified by
+SHA-256. ONNX Runtime (c) Microsoft Corporation, MIT License:
+https://github.com/microsoft/onnxruntime
+
+Approach follows the upstream MSpeech app (MIT), which uses the same model on iOS.
+Audio is processed on this Mac only. Nothing is uploaded.
