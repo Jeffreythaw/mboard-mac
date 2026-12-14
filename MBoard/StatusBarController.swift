@@ -187,6 +187,7 @@ final class StatusBarController: NSObject {
     }
 
     func refreshMenu() {
+        updateAppearance()
         rebuildMenu()
     }
 
@@ -413,8 +414,14 @@ final class StatusBarController: NSObject {
         }
     }
 
+    @objc private func openSettings() { KeyboardSettings.shared.show() }
+
     private func rebuildMenu() {
         let m = NSMenu(title: "")
+        let settings = NSMenuItem(title: "MBoard Settings…", action: #selector(openSettings), keyEquivalent: "")
+        settings.target = self
+        m.addItem(settings)
+        m.addItem(.separator())
 
         if let upd = UpdateChecker.shared.availableUpdate {
             let title = UpdateChecker.shared.isInstalling

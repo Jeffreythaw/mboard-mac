@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Local 0.6.1 (17) · 14 Dec 2026
+
+- Turn on Temporary English (Option+Shift+Space) and the engineering dictionary by default, so `chw` shows CHWP / CHWS / CHWR in the suggestion bar without visiting Settings. A choice made in Settings still wins.
+- Keep learned words ahead of engineering terms in the suggestion bar, and skip a term that only re-capitalises a word already offered (`quo` keeps `quotation` and adds `Quotation Reference`).
+
+### Local 0.6.1 (16) · 14 Dec 2026
+
+- Default to a 36 pt horizontal bar with three visible choices and arrow navigation through five. Keep Vertical available in Appearance and preserve multi-line Rewrite and Grammar panels.
+- Add size, position, hints, smart positioning and motion controls. Respect Reduce Motion and leave a 12 pt gap around the reported typing line.
+- Suppress single-scalar Myanmar prefixes, dismiss stale results on Escape and let Excel handle formula input.
+
+### Local 0.6.1 (15) · 14 Dec 2026
+
+- Use Option+Shift+Space for temporary English in Myanmar mode. Use the input client ID to keep an English term marked in Excel until completion or a separator.
+- Show three compact rows at a time for ordinary completions. Arrow navigation still reaches all five. Leave 10 points of clearance and prefer the active selection over the first line of the document.
+- Recognise Thunderbird for the optional email writing style.
+
+### Local 0.6.0 (10) · 14 Dec 2026
+
+- Recheck host text before replacement, reconcile Myanmar deletions, and cancel pending work for Secure Input and excluded editors.
+- Rank the full Myanmar prefix range, add conversational completions and learn repeated Myanmar trigrams in memory.
+- Add optional Myanmar correction previews and undo, temporary English, engineering terms and local shortcuts.
+- Add MBoard Settings, per-app styles, popup themes and explicit writing commands through the existing AI permission flow.
+- Validate both architectures and add regression coverage for ranking, deletion, shortcuts, masking prompts and Settings.
+
 - **Tap-to-correct like upstream MBoard.** When the word you are typing is misspelled (and is not the start of a real word), the popup now shows the fix first (typo list, contraction, missed space such as `thankyou` → `thank you`, spelling guess) and then your exact spelling in quotes. Tab takes the fix; picking the quoted word keeps it, stops autocorrect from changing it and learns it.
 - **Auto Grammar tells you why it is quiet.** A new menu line under Auto Grammar shows its status in the current app: off, not allowed here, needs an AI key, paused because the app won't share its text, or the last check result (fixed, no change, skipped for email/link, rate limit, AI request failed). Allowing the app again clears a pause.
 - **Suggestion popup no longer sticks.** It now closes when you click anywhere (in the text field, in another window or app, or on a browser's email autofill list) or switch apps, and late results (ranking refresh, AI completions, Auto Grammar) can no longer pop it back until you type again. A click also commits composing Burmese. An AI Rewrite session stays open, since its clipboard path needs the mouse.

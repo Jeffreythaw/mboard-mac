@@ -3,6 +3,8 @@ import Foundation
 struct Completion: Equatable {
     let title: String
     let suffix: String
+    var myanmarOriginal: String? = nil
+    var isShortcut = false
     var learned = false
     var isAI = false
     /// Rewrite axis label shown in the candidate hint (`Friendly` / `Professional` / `Brief`).
@@ -993,7 +995,7 @@ enum Completions {
     }
 }
 
-private struct BurmeseWordList {
+struct BurmeseWordList {
     static let shared = BurmeseWordList()
     private let words: [ArraySlice<UInt8>]
 
@@ -1029,16 +1031,25 @@ private struct BurmeseWordList {
     func matches(_ prefix: String, limit: Int = 6) -> [String] {
         let needle = prefix.utf8
         let start = lowerBound(needle)
-        // Collect up to 96 prefix matches, then rank natural everyday words ahead of long dictionary glosses.
-        let slice = words[start...].prefix(96).prefix(while: { $0.starts(with: needle) })
-        let candidates = slice.map { String(decoding: $0, as: UTF8.self) }.filter { $0 != prefix }
-        let ranked = candidates.enumerated().sorted { a, b in
-            let scoreA = Self.rankScore(a.element, prefixLen: prefix.unicodeScalars.count)
-            let scoreB = Self.rankScore(b.element, prefixLen: prefix.unicodeScalars.count)
-            if scoreA != scoreB { return scoreA < scoreB }
-            return a.offset < b.offset
+        guard limit > 0, !prefix.isEmpty else { return [] }
+        // Keep only the best k. Myanmar scalars occupy at most three UTF-8 bytes
+        // in this dictionary, so longer entries can often be ruled out cheaply.
+        let length = prefix.unicodeScalars.count
+        var best: [(score: Int, word: String)] = []
+        for bytes in words[start...] {
+            guard bytes.starts(with: needle) else { break }
+            if bytes.count == needle.count { continue }
+            if best.count == limit, let worst = best.last,
+               (bytes.count - needle.count + 2) / 3 >= worst.score { continue }
+            let word = String(decoding: bytes, as: UTF8.self)
+            let score = Self.rankScore(word, prefixLen: length)
+            let slot = best.firstIndex { $0.score > score } ?? best.count
+            if slot < limit {
+                best.insert((score, word), at: slot)
+                if best.count > limit { best.removeLast() }
+            }
         }
-        return Array(ranked.prefix(limit).map(\.element))
+        return best.map(\.word)
     }
 
     /// Lower is better. Tuned in U3 so short spoken forms beat long citation glosses.

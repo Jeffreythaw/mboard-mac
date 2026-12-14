@@ -18,6 +18,20 @@ final class SmartSuggester {
     static let saveDebounceNanoseconds: UInt64 = 400_000_000
 
     private let spellChecker = NSSpellChecker.shared
+    // Session only. Never include these chains in profile uploads or disk snapshots.
+    private var chains: [String: [String:Int]] = [:]
+    func observeChain(_ first: String?, _ second: String?, _ word: String) {
+        guard let first, let second, [first, second, word].allSatisfy({
+            !$0.isEmpty && $0.unicodeScalars.count <= 48 &&
+            $0.unicodeScalars.allSatisfy { (0x1000...0x103F).contains($0.value) }
+        }) else { return }
+        let key = Self.trigramKey(first, second)
+        if chains.count >= 512, chains[key] == nil { chains.removeAll(keepingCapacity: true) }
+        var bucket = chains[key] ?? [:]
+        bucket[word, default: 0] += 1
+        Self.pruneNextWords(&bucket)
+        chains[key] = bucket
+    }
     private var bigrams: [String: [String: Int]] = [:]
     private let bigramURL: URL
     private var pendingSaveTask: Task<Void, Never>?
@@ -333,6 +347,7 @@ final class SmartSuggester {
     func clearBigrams() {
         pendingSaveTask?.cancel()
         pendingSaveTask = nil
+        chains.removeAll()
         bigrams = [:]
         try? FileManager.default.removeItem(at: bigramURL)
     }
@@ -363,6 +378,13 @@ final class SmartSuggester {
         var out: [Completion] = []
         var seen = Set<String>()
 
+        if language == .burmese, let first = beforePrevious,
+           let bucket = chains[Self.trigramKey(first, key)] {
+            for (word, count) in bucket.sorted(by: { $0.value > $1.value })
+                where count >= 2 && out.count < limit && seen.insert(Completions.key(word)).inserted {
+                out.append(Completion(title: word, suffix: word, learned: true))
+            }
+        }
         if let learnedMap = bigrams[Completions.key(key)] {
             let sorted = learnedMap.sorted { $0.value > $1.value }.map(\.key)
             for w in sorted where out.count < limit && seen.insert(Completions.key(w)).inserted {
@@ -452,6 +474,12 @@ final class SmartSuggester {
             }
         }
 
+        if before.unicodeScalars.count >= 2 {
+            for word in TypingOptions.conversational where results.count < limit &&
+                word != before && word.unicodeScalars.starts(with: before.unicodeScalars) && seen.insert(word).inserted {
+                results.append(Completion(title: word, suffix: String(word.unicodeScalars.dropFirst(before.unicodeScalars.count))))
+            }
+        }
         // 3–4. Conversational allowlist, then frequency-scored dictionary (no learned re-pass).
         let core = Completions.matches(before: before, language: .burmese, learned: [], limit: limit)
         for item in core where results.count < limit && seen.insert(item.title).inserted {
@@ -577,6 +605,26 @@ final class SmartSuggester {
             results.append(Completion(title: cased, suffix: suffix))
         }
 
+        if canReplace {
+            let shortcuts = TypingOptions.lookup(wordPrefix, entries: TypingOptions.shortcuts, exact: true)
+            let excel = TypingOptions.enabled("appStyles") && NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.microsoft.Excel"
+            let terms = TypingOptions.lookup(wordPrefix, entries: excel ? TypingOptions.entries(TypingOptions.text("myDictionary", default: TypingOptions.engineering)) : TypingOptions.glossary, exact: false)
+            // Exact shortcuts lead; the user's learned words keep priority over glossary
+            // terms; a glossary term that only re-cases a word already offered is skipped.
+            let offered = Set(results.map { $0.title.lowercased() })
+            var used = Set<String>()
+            var lead = [Completion](), glossary = [Completion]()
+            for value in shortcuts where used.insert(value.lowercased()).inserted {
+                lead.append(Completion(title: value, suffix: "", isShortcut: true))
+            }
+            for value in terms where !offered.contains(value.lowercased()) && used.insert(value.lowercased()).inserted {
+                glossary.append(Completion(title: value, suffix: ""))
+            }
+            let rest = results.filter { !used.contains($0.title.lowercased()) }
+            let learnedSet = Set(learned.map { $0.lowercased() })
+            let learnedLead = rest.prefix { learnedSet.contains($0.title.lowercased()) }
+            results = Array((lead + learnedLead + glossary + rest.dropFirst(learnedLead.count)).prefix(limit))
+        }
         return results
     }
 

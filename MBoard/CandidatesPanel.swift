@@ -28,7 +28,18 @@ private final class CandidateRowView: NSView {
         didSet { updateColors() }
     }
     var onClick: (() -> Void)?
-    private var wordHeightConstraint: NSLayoutConstraint?
+    private var indexWidth: NSLayoutConstraint!
+    private var wordInset: NSLayoutConstraint!
+    private var hintInset: NSLayoutConstraint!
+
+    func useHorizontalLayout() {
+        indexLabel.isHidden = true
+        indexWidth.constant = 0
+        wordInset.constant = 1
+        hintInset.constant = -3
+        wordLabel.alignment = .center
+        layer?.cornerRadius = 7
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -59,15 +70,17 @@ private final class CandidateRowView: NSView {
         addSubview(accentPill)
         addSubview(hintLabel)
 
+        indexWidth = indexLabel.widthAnchor.constraint(equalToConstant: 14)
+        wordInset = wordLabel.leadingAnchor.constraint(equalTo: indexLabel.trailingAnchor, constant: 6)
+        hintInset = wordLabel.trailingAnchor.constraint(lessThanOrEqualTo: accentPill.leadingAnchor, constant: -8)
         NSLayoutConstraint.activate([
             indexLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            indexLabel.widthAnchor.constraint(equalToConstant: 14),
-            indexLabel.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            indexWidth,
+            indexLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
 
-            wordLabel.leadingAnchor.constraint(equalTo: indexLabel.trailingAnchor, constant: 6),
-            wordLabel.trailingAnchor.constraint(lessThanOrEqualTo: accentPill.leadingAnchor, constant: -8),
-            wordLabel.topAnchor.constraint(equalTo: topAnchor, constant: 6),
-            wordLabel.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -6),
+            wordInset,
+            hintInset,
+            wordLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
 
             accentPill.widthAnchor.constraint(equalToConstant: 6),
             accentPill.heightAnchor.constraint(equalToConstant: 6),
@@ -75,7 +88,7 @@ private final class CandidateRowView: NSView {
             accentPill.trailingAnchor.constraint(equalTo: hintLabel.leadingAnchor, constant: -4),
 
             hintLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            hintLabel.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            hintLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
             hintLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 110),
         ])
         updateColors()
@@ -115,7 +128,7 @@ private final class CandidateRowView: NSView {
                 accentPill.layer?.backgroundColor = nil
             }
         case .defaultTab:
-            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.07).cgColor
+            layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.14).cgColor
             wordLabel.textColor = NSColor.labelColor
             indexLabel.textColor = NSColor.secondaryLabelColor
             hintLabel.textColor = accent ?? NSColor.secondaryLabelColor
@@ -159,8 +172,13 @@ final class CandidatesPanel: NSPanel {
     private var globalClickMonitor: Any?
     private var appActivationObserver: NSObjectProtocol?
 
+    private var firstVisible = 0
+    private var stableX: CGFloat?
+    private var horizontal = false
+    private var showHints = true
+    private var anchor = NSRect.zero
     private let baseRowHeight: CGFloat = 34
-    private let pad: CGFloat = 4
+    private let pad: CGFloat = 3
     private let maxPanelWidth: CGFloat = 520
     private let minPanelWidth: CGFloat = 210
 
@@ -179,10 +197,11 @@ final class CandidatesPanel: NSPanel {
         backgroundColor = .clear
         hidesOnDeactivate = false
 
+        container.blendingMode = .behindWindow
         container.material = .popover
         container.state = .active
         container.wantsLayer = true
-        container.layer?.cornerRadius = 8
+        container.layer?.cornerRadius = 10
         container.layer?.masksToBounds = true
         container.layer?.borderWidth = 0.5
         container.layer?.borderColor = NSColor.separatorColor.cgColor
@@ -230,6 +249,11 @@ final class CandidatesPanel: NSPanel {
     }
 
     func show(_ completions: [Completion], near caretScreenRect: NSRect, preserveSelection: Bool = false) {
+        switch TypingOptions.text("popupTheme") {
+        case "Light": appearance = NSAppearance(named: .aqua)
+        case "Dark": appearance = NSAppearance(named: .darkAqua)
+        default: appearance = nil
+        }
         guard !isSuppressedUntilNextKey else { return }
         let capped = Array(completions.prefix(5))
         guard !capped.isEmpty else {
@@ -247,36 +271,71 @@ final class CandidatesPanel: NSPanel {
         rowViews.forEach { $0.removeFromSuperview() }
         rowViews.removeAll()
 
-        let font = MBoardFont.candidateFont(size: 17)
-        let wantsWrap = capped.contains { $0.isRewrite || $0.isNonInsertableRow || $0.isAutoGrammar }
-        let measuringWidth: CGFloat = wantsWrap ? 420 : 280
-        let rowHeights: [CGFloat] = capped.map { item in
-            rowHeight(for: item, font: font, width: measuringWidth)
+        if abs(anchor.midY - caretScreenRect.midY) > 5 { stableX = nil }
+        anchor = caretScreenRect
+        let wantsWrap = capped.contains { $0.isRewrite || $0.isNonInsertableRow || $0.isAutoGrammar || $0.isAutoGrammarNotice }
+        let wasVisible = isShowing
+        let previousLayout = horizontal
+        horizontal = !wantsWrap && TypingOptions.text("popupLayout") != "Vertical"
+        showHints = wantsWrap || TypingOptions.enabled("popupHints", default: true)
+        let regular = TypingOptions.text("popupSize") == "Regular"
+        let count = wantsWrap ? capped.count : min(3, capped.count)
+        firstVisible = min(max(0, (selectedIndex ?? 0) - count + 1), capped.count - count)
+        let visible = capped[firstVisible..<(firstVisible + count)]
+        let fonts = capped.map { item -> NSFont in
+            if wantsWrap { return MBoardFont.candidateFont() }
+            if item.title.unicodeScalars.contains(where: { (0x1000...0x109F).contains($0.value) }) {
+                return MBoardFont.candidateFont(size: regular ? 17 : 15)
+            }
+            return .systemFont(ofSize: regular ? 15 : 13, weight: .medium)
         }
-        let maxWordWidth = capped
-            .map { ($0.title as NSString).boundingRect(
-                with: NSSize(width: measuringWidth, height: 200),
-                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: [.font: font]
-            ).width }
-            .max() ?? 150
-        let panelWidth = min(maxPanelWidth, max(minPanelWidth, ceil(maxWordWidth) + 110))
-        let panelHeight = rowHeights.reduce(CGFloat(0), +) + pad * 2
-
-        setContentSize(NSSize(width: panelWidth, height: panelHeight))
-        container.frame = NSRect(origin: .zero, size: NSSize(width: panelWidth, height: panelHeight))
+        let widths = capped.indices.map { i -> CGFloat in
+            let text = capped[i].action == .keep ? "“\(capped[i].title)”" : capped[i].title
+            return ceil((text as NSString).size(withAttributes: [.font: fonts[i]]).width)
+        }
+        let maxWidth = widths.max() ?? 0
+        let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: anchor.midX, y: anchor.midY)) } ?? NSScreen.main
+        let available = (screen?.visibleFrame.width ?? 640) - 8 - 2 * pad - CGFloat(count - 1) * 2
+        let limit = min(206, floor(available / CGFloat(count)))
+        let slotWidths = visible.indices.map { i in
+            min(limit, max(54, widths[i] + (showHints ? 46 : 33) + (capped[i].isAI ? 16 : 0)))
+        }
+        let panelWidth: CGFloat
+        if horizontal {
+            panelWidth = slotWidths.reduce(0, +) + pad * 2 + CGFloat(count - 1) * 2
+        } else if wantsWrap {
+            panelWidth = min(maxPanelWidth, max(minPanelWidth, maxWidth + 154))
+        } else {
+            panelWidth = min(300, max(148, maxWidth + 84))
+        }
+        let rowHeights: [CGFloat] = visible.indices.map { i in
+            wantsWrap ? rowHeight(for: capped[i], font: fonts[i], width: panelWidth - 154)
+                      : (regular ? 36 : 30)
+        }
+        let panelHeight = (horizontal ? rowHeights[0] : rowHeights.reduce(0, +)) + pad * 2
+        let size = NSSize(width: panelWidth, height: panelHeight)
+        if !wasVisible || previousLayout != horizontal { stableX = nil }
+        let origin = placedOrigin(size: size, caret: caretScreenRect)
+        setFrame(NSRect(origin: origin, size: size), display: false)
         container.layer?.borderColor = NSColor.separatorColor.cgColor
 
+        var x = pad
         var y = panelHeight - pad
-        for (index, item) in capped.enumerated() {
-            let h = rowHeights[index]
-            y -= h
-            let row = CandidateRowView(frame: NSRect(
-                x: pad,
-                y: y,
-                width: panelWidth - pad * 2,
-                height: h
-            ))
+        for (slot, item) in visible.enumerated() {
+            let index = firstVisible + slot
+            let h = rowHeights[slot]
+            if !horizontal { y -= h }
+            let width = horizontal ? slotWidths[slot] : panelWidth - pad * 2
+            let row = CandidateRowView(frame: NSRect(x: x, y: horizontal ? pad : y, width: width, height: h))
+            if horizontal {
+                row.useHorizontalLayout()
+                x += width + 2
+            }
+            row.wordLabel.font = fonts[index]
+            if !wantsWrap {
+                row.wordLabel.maximumNumberOfLines = 1
+                row.wordLabel.lineBreakMode = .byTruncatingTail
+            }
             let variantNumber = rewriteVariantNumber(for: item, in: capped)
             if let n = variantNumber {
                 row.indexLabel.stringValue = "\(n)"
@@ -303,17 +362,22 @@ final class CandidatesPanel: NSPanel {
         }
         refreshSelection()
 
-        let origin = placedOrigin(
-            size: NSSize(width: panelWidth, height: panelHeight),
-            caret: caretScreenRect
-        )
-        setFrameOrigin(origin)
         orderFront(nil)
+        if !wasVisible && TypingOptions.enabled("popupFade", default: true)
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0.45
+            fade.toValue = 1
+            fade.duration = 0.09
+            container.layer?.add(fade, forKey: "appear")
+        }
         installClickMonitor()
     }
 
     func hide() {
         removeClickMonitor()
+        stableX = nil
+        container.layer?.removeAnimation(forKey: "appear")
         orderOut(nil)
         items = []
         selectedIndex = nil
@@ -365,7 +429,11 @@ final class CandidatesPanel: NSPanel {
         } else {
             selectedIndex = delta >= 0 ? 0 : (items.count - 1)
         }
-        refreshSelection()
+        if let index = selectedIndex, !(firstVisible..<(firstVisible + rowViews.count)).contains(index) {
+            show(items, near: anchor, preserveSelection: true)
+        } else {
+            refreshSelection()
+        }
     }
 
     private func rewriteVariantNumber(for item: Completion, in all: [Completion]) -> Int? {
@@ -385,7 +453,8 @@ final class CandidatesPanel: NSPanel {
     }
 
     private func refreshSelection() {
-        for (i, row) in rowViews.enumerated() {
+        for (slot, row) in rowViews.enumerated() {
+            let i = firstVisible + slot
             guard items.indices.contains(i) else { continue }
             let item = items[i]
             let tone = item.toneLabel.map { "\($0) " } ?? ""
@@ -423,21 +492,39 @@ final class CandidatesPanel: NSPanel {
                     row.hintLabel.stringValue = ""
                 }
             }
+            if !showHints { row.hintLabel.stringValue = item.isAI ? "✦" : "" }
         }
     }
 
     private func placedOrigin(size: NSSize, caret: NSRect) -> NSPoint {
-        let gap: CGFloat = 5
-        var x = caret.minX
-        var y = caret.minY - size.height - gap
-
-        let screen = NSScreen.screens.first(where: { $0.frame.intersects(caret) }) ?? NSScreen.main
-        if let visible = screen?.visibleFrame {
-            if y < visible.minY {
-                y = caret.maxY + gap
-            }
-            x = min(max(x, visible.minX + 4), visible.maxX - size.width - 4)
+        let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: caret.midX, y: caret.midY)) } ?? NSScreen.main
+        guard let screen else { return NSPoint(x: caret.minX, y: caret.minY - size.height - 12) }
+        let smart = TypingOptions.enabled("popupSmart", default: true) && horizontal
+        let bounds = screen.visibleFrame.insetBy(dx: 4, dy: 4)
+        if !smart || stableX == nil || abs((stableX ?? 0) - caret.minX) > 96 {
+            stableX = caret.minX
         }
-        return NSPoint(x: x, y: y)
+        let position = TypingOptions.text("popupPosition", default: "Auto")
+        let maintainAbove = position == "Auto" && smart && isVisible && frame.minY >= caret.maxY
+            && frame.minY - caret.maxY <= 18
+        return Self.popupOrigin(size: size, caret: caret, visible: bounds,
+                                preferAbove: position == "Above" || maintainAbove,
+                                anchorX: stableX)
+    }
+
+    static func popupOrigin(size: NSSize, caret: NSRect, visible: NSRect,
+                            preferAbove: Bool = false, anchorX: CGFloat? = nil) -> NSPoint {
+        let gap: CGFloat = 12
+        let x = max(visible.minX, min(anchorX ?? caret.minX, visible.maxX - size.width))
+        let below = caret.minY - gap - size.height
+        let above = caret.maxY + gap
+        if preferAbove && above + size.height <= visible.maxY { return NSPoint(x: x, y: above) }
+        if below >= visible.minY { return NSPoint(x: x, y: below) }
+        if above + size.height <= visible.maxY { return NSPoint(x: x, y: above) }
+        // Large rewrites on small screens: prefer the side with more space.
+        let right = visible.maxX - caret.maxX
+        let left = caret.minX - visible.minX
+        return NSPoint(x: right > left ? visible.maxX - size.width : visible.minX,
+                       y: max(visible.minY, min(below, visible.maxY - size.height)))
     }
 }

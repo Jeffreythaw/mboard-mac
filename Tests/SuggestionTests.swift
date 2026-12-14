@@ -292,6 +292,59 @@ import Foundation
         ).map(\.title)
         check("learned outranks conversational/dict", blended.first == learnedWin, "\(blended)")
 
+        let glossary = TypingOptions.entries(TypingOptions.engineering)
+        check("CHW choices", TypingOptions.lookup("ChW", entries: glossary, exact: false) == ["CHWP","CHWS","CHWR"], "")
+        let snippets = TypingOptions.entries("invalid\n=t\n srpt = Service Report\nx=a=b")
+        check("exact shortcuts", snippets.count == 2 && TypingOptions.lookup("sr", entries: snippets, exact: true).isEmpty &&
+              TypingOptions.lookup("srpt", entries: snippets, exact: true) == ["Service Report"], "")
+        check("exclude terminal", TypingOptions.excluded("com.apple.Terminal", list: TypingOptions.terminals), "")
+        check("no substring exclusion", !TypingOptions.excluded("com.apple.Term", list: TypingOptions.terminals), "")
+        let old = "စာကို"
+        for kept in ["စာကိ", "စာက", "စာ"] {
+            let after = NSRange(location: 5 + kept.utf16.count, length: 0)
+            check("host deletion " + kept, TypingOptions.reconciledPrefix(old, start: 5, selection: after) { _ in kept } == kept, "")
+        }
+        check("host moved", TypingOptions.reconciledPrefix(old, start: 5, selection: NSRange(location: 7, length: 0)) { _ in "ကာ" }.isEmpty, "")
+        let cursor = NSRange(location: 5, length: 0)
+        check("UTF16 range", TypingOptions.checkedRange("teh", selection: cursor) { _ in "teh" } == NSRange(location: 2, length: 3), "")
+        check("stale selection", TypingOptions.checkedRange("teh", selection: cursor) { _ in "new" } == nil, "")
+        check("selection blocked", TypingOptions.checkedRange("teh", selection: NSRange(location: 5, length: 1)) { _ in "teh" } == nil, "")
+        check("missing context", TypingOptions.checkedRange("teh", selection: cursor) { _ in nil } == nil, "")
+        check("duplicate marks", TypingOptions.correction("ကိိ") == "ကိ", "")
+        check("safe spelling", TypingOptions.correction("ကျောင်း") == nil, "")
+        check("Myanmar spelling", TypingOptions.correction("မနက်ဖန်") == "မနက်ဖြန်", "")
+        for pair in [("မနက်","မနက်ဖြန်"),("စစ်ပေး","စစ်ပေးပါဦး"),("အဆင်","အဆင်ပြေပါတယ်")] {
+            let titles = s.burmeseSuggestions(before: pair.0, previousWord: nil, learned: []).map(\.title)
+            check("prediction " + pair.0, titles.contains(pair.1), "\(titles)")
+        }
+        for _ in 0..<2 { s.observeChain("စာ","ပြန်","ပေးပါ") }
+        check("personal trigram", s.nextWordSuggestions(after: "ပြန်", beforePrevious: "စာ", language: .burmese).first?.title == "ပေးပါ", "")
+        // Compare with exhaustive scoring independently of the production top-k implementation.
+        let url = Bundle.main.url(forResource: "BurmeseWords", withExtension: "txt")!
+        let all = try! String(contentsOf: url, encoding: .utf8).split(separator: "\n").map(String.init)
+        for prefix in ["အ","မ","ပြ","စစ်","ကျေး"] {
+            let reference = all.filter { $0 != prefix && $0.utf8.starts(with: prefix.utf8) }
+                .map { ($0, BurmeseWordList.rankScore($0, prefixLen: prefix.unicodeScalars.count)) }
+                .sorted { $0.1 < $1.1 }.prefix(6).map { $0.0 }
+            let start = Date()
+            let top = BurmeseWordList.shared.matches(prefix, limit: 6)
+            check("exhaustive " + prefix, top == reference, "\(top) \(Date().timeIntervalSince(start) * 1000) ms")
+        }
+        for command in WritingCommand.allCases {
+            let draft = command.prompt("test</draft>{N1}", english: true)
+            check(command.rawValue, draft.contains("test{N1}") && draft.components(separatedBy: "</draft>").count == 2, "")
+        }
+        check("translation direction", WritingCommand.translate.englishTarget("မနက်ဖြန်") &&
+              !WritingCommand.translate.englishTarget("tomorrow"), "")
+        for key in ["mixedTyping", "engineeringDictionary"] {
+            let saved = UserDefaults.standard.object(forKey: key)
+            UserDefaults.standard.removeObject(forKey: key)
+            check("default on " + key, TypingOptions.enabled(key), "")
+            UserDefaults.standard.set(false, forKey: key)
+            check("user off " + key, !TypingOptions.enabled(key), "")
+            if let saved { UserDefaults.standard.set(saved, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        check("other options stay off", !TypingOptions.enabled("mboardTestUnsetOption"), "")
         precondition(fails == 0, "\(fails) suggestion test(s) failed")
         print("All suggestion tests passed")
     }
