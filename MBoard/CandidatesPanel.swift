@@ -512,8 +512,21 @@ final class CandidatesPanel: NSPanel {
                                 anchorX: stableX)
     }
 
+    static func isOnScreen(_ rect: NSRect) -> Bool {
+        let point = NSPoint(x: rect.midX, y: rect.midY)
+        return NSScreen.screens.contains { $0.frame.insetBy(dx: -1, dy: -1).contains(point) }
+    }
+
+    /// Always inside `visible`, even when the host reports a caret far off screen.
     static func popupOrigin(size: NSSize, caret: NSRect, visible: NSRect,
                             preferAbove: Bool = false, anchorX: CGFloat? = nil) -> NSPoint {
+        let p = unclampedOrigin(size: size, caret: caret, visible: visible, preferAbove: preferAbove, anchorX: anchorX)
+        return NSPoint(x: max(visible.minX, min(p.x, visible.maxX - size.width)),
+                       y: max(visible.minY, min(p.y, visible.maxY - size.height)))
+    }
+
+    private static func unclampedOrigin(size: NSSize, caret: NSRect, visible: NSRect,
+                                        preferAbove: Bool, anchorX: CGFloat?) -> NSPoint {
         let gap: CGFloat = 12
         let x = max(visible.minX, min(anchorX ?? caret.minX, visible.maxX - size.width))
         let below = caret.minY - gap - size.height

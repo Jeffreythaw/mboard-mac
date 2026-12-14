@@ -55,7 +55,11 @@ cat >> "$scratch/Smoke.swift" <<'SWIFT'
             precondition(screen.contains(panel))
             precondition(panel.maxY <= caret.minY - 12 || panel.minY >= caret.maxY + 12)
         }
-        print("PASS Thunderbird email style and popup line clearance")
+        for caret in [NSRect(x: 4, y: -393000, width: 0, height: 22), NSRect(x: 90000, y: 90000, width: 0, height: 22)] {
+            let point = CandidatesPanel.popupOrigin(size: size, caret: caret, visible: screen)
+            precondition(screen.contains(NSRect(origin: point, size: size)))
+        }
+        print("PASS Thunderbird email style, popup line clearance and off-screen caret")
         let popup = CandidatesPanel.shared
         let words = ["CHWP", "CHWS", "CHWR", "Chiller Plant", "Chilled Water"]
         let rows = words.map { Completion(title: $0, suffix: "") }

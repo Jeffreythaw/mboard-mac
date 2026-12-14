@@ -1606,10 +1606,15 @@ final class MBoardInputController: IMKInputController {
         if sel.location != NSNotFound {
             rect = client.firstRect(forCharacterRange: NSRange(location: sel.location, length: 0), actualRange: nil)
         }
-        if rect.height <= 0 || rect.height > 120 {
+        // Some hosts (seen with build 17) report a plausible height at a point far off every
+        // screen, which put the popup thousands of points below the display.
+        func usable(_ r: NSRect) -> Bool {
+            r.height > 0 && r.height <= 120 && CandidatesPanel.isOnScreen(r)
+        }
+        if !usable(rect) {
             _ = client.attributes(forCharacterIndex: max(0, markedLength), lineHeightRectangle: &rect)
         }
-        if rect.height <= 0 || rect.height > 120 {
+        if !usable(rect) {
             let mouse = NSEvent.mouseLocation
             rect = NSRect(x: mouse.x, y: mouse.y, width: 0, height: 20)
         }

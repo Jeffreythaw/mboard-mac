@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Local 0.6.1 (18) · 14 Dec 2026
+
+- Fix the suggestion bar never appearing: some hosts report the caret far off every screen, and the bar was placed there (seen at y = −393090). MBoard now falls back to the line rectangle or the mouse position when the caret is off screen, and always keeps the bar inside the visible screen.
+
 ### Local 0.6.1 (17) · 14 Dec 2026
 
 - Turn on Temporary English (Option+Shift+Space) and the engineering dictionary by default, so `chw` shows CHWP / CHWS / CHWR in the suggestion bar without visiting Settings. A choice made in Settings still wins.
