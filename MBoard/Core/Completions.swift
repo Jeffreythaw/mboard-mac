@@ -3,6 +3,8 @@ import Foundation
 struct Completion: Equatable {
     let title: String
     let suffix: String
+    var myanmarOriginal: String? = nil
+    var isShortcut = false
     var learned = false
     var isAI = false
     /// Rewrite axis label shown in the candidate hint (`Friendly` / `Professional` / `Brief`).
@@ -998,7 +1000,7 @@ enum Completions {
     }
 }
 
-private struct BurmeseWordList {
+struct BurmeseWordList {
     static let shared = BurmeseWordList()
     private let words: [ArraySlice<UInt8>]
 
@@ -1032,9 +1034,10 @@ private struct BurmeseWordList {
 
     /// Bonus subtracted from the length penalty: ~log2(count), capped so a very common long
     /// word still cannot beat a short exact continuation by too much.
+    static let maxFrequencyBonus = 14
     static func frequencyBonus(count: Int) -> Int {
         guard count > 1 else { return 0 }
-        return min(14, Int(log2(Double(count))))
+        return min(maxFrequencyBonus, Int(log2(Double(count))))
     }
 
     func frequency(of word: String) -> Int { frequencies[word] ?? 0 }
@@ -1060,22 +1063,28 @@ private struct BurmeseWordList {
     func matches(_ prefix: String, limit: Int = 6) -> [String] {
         let needle = prefix.utf8
         let start = lowerBound(needle)
-        // Collect up to 400 prefix matches (frequent words can sit far down the sorted list),
-        // then rank by length penalty minus corpus frequency, so common everyday words lead
-        // and long dictionary glosses sink.
-        let slice = words[start...].prefix(400).prefix(while: { $0.starts(with: needle) })
-        let prefixLen = prefix.unicodeScalars.count
-        let scored = slice.enumerated().compactMap { offset, bytes -> (word: String, score: Int, offset: Int)? in
+        guard limit > 0, !prefix.isEmpty else { return [] }
+        // Keep only the best k over the whole prefix range (frequent words can sit far down
+        // the sorted list). Score = length penalty minus corpus frequency bonus, so common
+        // everyday words lead and long dictionary glosses sink. Myanmar scalars occupy at most
+        // three UTF-8 bytes here, so long entries can often be ruled out cheaply.
+        let length = prefix.unicodeScalars.count
+        var best: [(score: Int, word: String)] = []
+        for bytes in words[start...] {
+            guard bytes.starts(with: needle) else { break }
+            if bytes.count == needle.count { continue }
+            if best.count == limit, let worst = best.last,
+               (bytes.count - needle.count + 2) / 3 - Self.maxFrequencyBonus >= worst.score { continue }
             let word = String(decoding: bytes, as: UTF8.self)
-            guard word != prefix else { return nil }
-            let score = Self.rankScore(word, prefixLen: prefixLen) - Self.frequencyBonus(count: frequency(of: word))
-            return (word, score, offset)
+            let score = Self.rankScore(word, prefixLen: length)
+                - Self.frequencyBonus(count: frequency(of: word))
+            let slot = best.firstIndex { $0.score > score } ?? best.count
+            if slot < limit {
+                best.insert((score, word), at: slot)
+                if best.count > limit { best.removeLast() }
+            }
         }
-        let ranked = scored.sorted { a, b in
-            if a.score != b.score { return a.score < b.score }
-            return a.offset < b.offset
-        }
-        return Array(ranked.prefix(limit).map(\.word))
+        return best.map(\.word)
     }
 
     /// Lower is better. Tuned in U3 so short spoken forms beat long citation glosses.

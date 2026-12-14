@@ -1,5 +1,16 @@
 import AppKit
+import Carbon
 import Foundation
+
+@MainActor
+enum InputPrivacy {
+    static var blocked: Bool {
+        if IsSecureEventInputEnabled() { return true }
+        let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+        if id == "com.jeffreythaw.inputmethod.MBoard" || RewriteConfig.defaultDeniedBundleIDs.contains(id) { return true }
+        return TypingOptions.excluded(id, list: TypingOptions.text("excludedEditors", default: TypingOptions.terminals))
+    }
+}
 
 struct AIConfig: Codable {
     var enabled: Bool
@@ -168,6 +179,7 @@ final class AISuggester {
     /// One-shot rewrite: Friendly / Professional / Brief in a single API round-trip.
     /// Calls `onResult` with parsed variants, or a user-safe failure (never secrets).
     func requestRewrite(
+        command: WritingCommand? = nil,
         maskedDraft: String,
         targetHint: String,
         styleContext: String?,
@@ -185,7 +197,7 @@ final class AISuggester {
         }
 
         activeTask = Task { @MainActor in
-            let prompt = RewritePrompt.build(
+            let prompt = command?.prompt(maskedDraft, english: targetHint == "English") ?? RewritePrompt.build(
                 maskedDraft: maskedDraft,
                 targetHint: targetHint,
                 styleContext: styleContext,
@@ -223,11 +235,13 @@ final class AISuggester {
     ) {
         cancelPending()
         let cfg = loadConfig()
-        guard cfg.enabled, cfg.hasAPIKey, prefix.unicodeScalars.count >= 2 else { return }
+        guard !InputPrivacy.blocked, cfg.enabled, cfg.hasAPIKey, prefix.unicodeScalars.count >= 2 else { return }
 
         // Privacy guard: never send strings containing digits, emails, or URLs
         guard !prefix.contains(where: { $0.isNumber || "@:/\\".contains($0) }) else { return }
 
+        if let previousWord, previousWord.contains(where: { $0.isNumber || "@:/\\ ".contains($0) }) { return }
+        guard !RewriteSecretGuard.refuses([previousWord, prefix].compactMap { $0 }.joined(separator: " ")) else { return }
         let cacheKey = "\(language.rawValue)|\(previousWord ?? "")|\(prefix)"
         if let cached = cache[cacheKey] {
             onResult(Self.toCompletions(cached, prefix: prefix, language: language))
@@ -238,6 +252,7 @@ final class AISuggester {
             try? await Task.sleep(nanoseconds: 300_000_000) // 300ms pause debounce
             guard !Task.isCancelled else { return }
 
+            guard !InputPrivacy.blocked else { return }
             // Phase 2: show ✦ only when the network fetch itself exceeds 300ms.
             let badgeDelay = RewriteActivityBadge.suggestionBadgeDelaySeconds
             let badgeWait = Task { @MainActor in
@@ -255,7 +270,7 @@ final class AISuggester {
             )
             badgeWait.cancel()
             self.clearSuggestionBadgeIfOwned()
-            guard !Task.isCancelled, !words.isEmpty else { return }
+            guard !Task.isCancelled, !InputPrivacy.blocked, !words.isEmpty else { return }
 
             self.storeCache(key: cacheKey, value: words)
             onResult(Self.toCompletions(words, prefix: prefix, language: language))

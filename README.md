@@ -32,6 +32,31 @@ A native macOS Burmese (Myanmar Unicode) & English Input Method (`InputMethodKit
 - **Optional AI Personal Learning (opt-in, off by default)**: When enabled from the menu bar, MBoard may periodically send privacy-filtered frequent words to your configured AI provider to distill offline personal phrases. Letter-only names can still be included by design; disable the toggle or use **Clear Learned Words** to stop.
 - **Menu Bar Status Indicator**: Colourful animated typing keyboard icon (MM = Myanmar-flag colours, EN = blue/cyan/violet; classic monochrome via the **Colorful Keyboard Icon** toggle), dimmed when macOS is on another input source. Animation is pulse-driven (rate-limited ~14 Hz) and stops after ~10s idle for battery; Reduce Motion / animation toggle freeze on frame 0. MM vs EN also differ by space-bar shape (three dots vs one). While **AI Rewrite** is in flight a ✦ badge overlays the keyboard (AccentPalette AI / error tones; static under Reduce Motion or with animation off; still drawn under Differentiate Without Colour; hidden when MBoard is inactive). Slow **AI Smart Suggestions** (>300ms after debounce) reuse the same ✦ without overriding Rewrite.
 
+## Local upgrade 0.6.1 (build 16)
+
+Open **MBoard Settings…** from the keyboard status icon. Existing Shift+Space switching and the Rewrite command remain available. Additional writing hotkeys, Myanmar spelling suggestions, temporary English, app styles and the engineering dictionary start off. To try them, use the following settings.
+
+| Page | Behaviour |
+|---|---|
+| Typing | Turn on Myanmar suggestions for common spelling slips and duplicate marks. Pick a correction, then immediately press Backspace to undo. In Myanmar mode, Option+Shift+Space starts one English term. Space or Return ends it. |
+| Dictionary | Enable engineering terms. Try `chw` and pick CHWP, CHWS or CHWR. Edit or remove entries directly. |
+| Text Shortcuts | Use one `trigger=expansion` per line. Type at least two English letters and select the expansion. No automatic expansion. |
+| Writing | Enable Control+Option with T for translation, P for professional English, W for WhatsApp, E for English email or S to shorten. Host Probe moves to Control+Option+H. Existing custom Rewrite bindings take priority. |
+| AI Provider | Choose the provider, model and key. Switching destination requires a new key. A new key replaces the previous key pool. Leave it blank to keep the existing pool on the same endpoint. |
+| Privacy | List bundle IDs for private typing and for spelling exclusions. Terminals default to private typing and VS Code skips English autocorrect. AI Personal Learning remains optional. |
+| Appearance | Choose Horizontal (default) or Vertical, Compact or Regular, Auto / Above / Below and System / Light / Dark. Toggle hints, smart positioning, fade and the same engineering dictionary as on the Dictionary page. |
+| Diagnostics | Inspect version, last input app and local dictionary counts. Manage update checks. |
+
+The compact horizontal bar is 36 pt high. Three suggestions fit at a time. Use ↑ or ↓ to reach all five, Tab to accept, or Esc to dismiss. Enter works normally unless you deliberately select an item with the arrows. Rewrite and Grammar stay vertical. Ordinary prefix suggestions start at two characters (two Unicode scalars for Myanmar). Next-word predictions still work after Space.
+
+Auto prefers below the typing line with 12 pt clearance. Above and Below fall back to the other side when space runs out. Smart positioning reduces sideways movement and reserves extra room for the Excel editing range when Excel reports it. If the app supplies no usable caret location, MBoard falls back to the mouse position. Excel handles detected formulas starting with `=`.
+
+When app styles are enabled, Rewrite selects chat for WhatsApp, English email for Thunderbird, Outlook and Mail, and professional English for Word. Excel prioritises engineering terms. Explicit AI commands use the existing masking, app permissions and preview. Translation uses English for Myanmar or mixed drafts and Myanmar for English drafts. If a response fails the existing placeholder or key-term checks, the keyboard may decline to show it. Check the translation before insertion.
+
+Local dictionary and shortcut entries use macOS preferences. Do not store secrets in them. Session-only Myanmar trigram counts are discarded at exit. The dictionary now considers the full prefix range, keeping only the highest ranked matches. The word list does not supply corpus frequencies.
+
+For an isolated offline settings check on macOS, run `zsh scripts/check-settings.zsh` from this repository. This builds a separate test process with a temporary home directory.
+
 ## Build & Install
 
 ```zsh
@@ -45,8 +70,8 @@ zsh ./install.sh && killall TextInputMenuAgent 2>/dev/null || true
 
 ```zsh
 # After a Release build of MBoard.app:
-zsh ./scripts/build-pkg.sh v0.5.3
-# → build/MBoard-v0.5.3.pkg  (embeds build/mboard-register; postinstall logs to /tmp/mboard-install.log)
+zsh ./scripts/build-pkg.sh v0.6.0
+# → build/MBoard-v0.6.0.pkg  (embeds build/mboard-register; postinstall logs to /tmp/mboard-install.log)
 ```
 
 **Signing caveat:** release scripts ad-hoc sign with `codesign --sign -`; the `.pkg` is **not** notarized. On another Mac, Gatekeeper will block a normal double-click — right-click → **Open** the first time. Shipping to end users needs an Apple Developer ID, `productsign`, and `notarytool`.

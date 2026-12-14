@@ -56,7 +56,10 @@ final class RewriteController {
 
     // MARK: - Invoke
 
+    private var command: WritingCommand?
+
     func invoke(
+        command: WritingCommand? = nil,
         client: IMKTextInput & NSObjectProtocol,
         imeBuffer: String,
         styleContext: String?,
@@ -64,6 +67,7 @@ final class RewriteController {
         caret: NSRect
     ) {
         cancel()
+        self.command = command
 
         guard AISuggester.shared.isReady else {
             StatusBarController.shared.setRewriteActivity(.failure)
@@ -72,7 +76,7 @@ final class RewriteController {
         }
 
         // Before any host/clipboard snapshot: Secure Input means we must not read draft text.
-        if IsSecureEventInputEnabled() {
+        if InputPrivacy.blocked {
             StatusBarController.shared.setRewriteActivity(.failure)
             present([.rewriteError("Secure input is on — Rewrite disabled")], caret)
             return
@@ -159,7 +163,7 @@ final class RewriteController {
             cancel()
             CandidatesPanel.shared.hide()
             _ = AISuggester.shared.loadConfig()
-            NSWorkspace.shared.open(AISuggester.shared.configURL)
+            KeyboardSettings.shared.show(ai: true)
             return true
         case "confirm-app":
             if case .awaitingAppConfirm(let snap) = phase {
@@ -224,6 +228,7 @@ final class RewriteController {
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 guard !Task.isCancelled, let self else { return }
                 guard case .awaitingClipboardCopy(let baseline, let saved, let bid) = self.phase else { return }
+                guard !InputPrivacy.blocked else { self.cancel(); return }
                 let count = NSPasteboard.general.changeCount
                 guard count != baseline else { continue }
                 guard let text = NSPasteboard.general.string(forType: .string)?
@@ -262,7 +267,7 @@ final class RewriteController {
         savedClipboard: [[String: Data]]? = nil
     ) {
         // Defense in depth (confirm paths): never send while Secure Input is on.
-        if IsSecureEventInputEnabled() {
+        if InputPrivacy.blocked {
             phase = .idle
             StatusBarController.shared.setRewriteActivity(.failure)
             restorePasteboard(savedClipboard)
@@ -294,9 +299,10 @@ final class RewriteController {
         pendingSavedClipboard = savedClipboard
         present([.rewriteGuidance("Rewriting…", actionID: "dismiss")], caret)
 
-        let targetEnglish = RewriteMasking.prefersEnglishTarget(snapshot.text)
+        let targetEnglish = command?.englishTarget(snapshot.text) ?? RewriteMasking.prefersEnglishTarget(snapshot.text)
         let hint = targetEnglish ? "English" : "same-as-source"
         AISuggester.shared.requestRewrite(
+            command: command,
             maskedDraft: mask.masked,
             targetHint: hint,
             styleContext: styleContext,
@@ -306,6 +312,7 @@ final class RewriteController {
             timeout: cfg.requestTimeoutSeconds
         ) { [weak self] result in
             guard let self else { return }
+            guard !InputPrivacy.blocked else { self.cancel(); return }
             guard case .pending(let snap, let maskResult) = self.phase else { return }
             let parsed: RewriteAxisVariants
             switch result {
@@ -338,6 +345,10 @@ final class RewriteController {
             var rows: [Completion] = []
             var rejectedBadResponse = false
             for (tone, text) in collapsed {
+                if self.command != nil {
+                    let hasMyanmar = text.unicodeScalars.contains { (0x1000...0x102A).contains($0.value) }
+                    if targetEnglish == hasMyanmar { continue }
+                }
                 guard RewriteMasking.isAcceptableVariant(text, sourceMasked: maskResult.masked) else {
                     if RewriteMasking.looksLikeZawgyi(text)
                         || RewriteMasking.exceedsRunawayLength(text, sourceMasked: maskResult.masked)
@@ -380,14 +391,17 @@ final class RewriteController {
         caret: NSRect
     ) {
         guard case .showingVariants(let snap, _, _) = phase else {
-            // Still allow insert if phase drifted but completion is rewrite.
-            client.insertText(text, replacementRange: notFoundRange)
-            RewriteCounters.increment(.accept)
-            phase = .idle
-            StatusBarController.shared.setRewriteActivity(.idle)
+            // Stale rows have no verified insertion target.
+            cancel()
+            CandidatesPanel.shared.hide()
             return
         }
 
+        guard !InputPrivacy.blocked, snap.bundleID == frontmostBundleID() else {
+            cancel()
+            CandidatesPanel.shared.hide()
+            return
+        }
         switch snap.source {
         case .selection, .imeBuffer:
             if let range = snap.replacementRange, range.location != NSNotFound {

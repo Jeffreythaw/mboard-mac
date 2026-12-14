@@ -259,7 +259,7 @@ final class AutoGrammarController {
         if let skip = AutoGrammarGate.preRead(
             config: cfg,
             bundleID: bundleID,
-            secureInput: IsSecureEventInputEnabled(),
+            secureInput: InputPrivacy.blocked,
             aiReady: AISuggester.shared.isReady
         ) {
             AutoGrammarCounters.increment(.skippedGuard)
@@ -314,7 +314,7 @@ final class AutoGrammarController {
         if case .skip(let skip) = AutoGrammarGate.evaluate(
             config: cfg,
             bundleID: bundleID,
-            secureInput: IsSecureEventInputEnabled(),
+            secureInput: InputPrivacy.blocked,
             aiReady: true,
             sentence: sentence
         ) {
@@ -360,7 +360,7 @@ final class AutoGrammarController {
             )
             guard let self else { return }
             self.clearActivityBadge()
-            guard !Task.isCancelled, self.generation.isCurrent(token) else {
+            guard !InputPrivacy.blocked, !Task.isCancelled, self.generation.isCurrent(token) else {
                 AutoGrammarCounters.increment(.staleIdle)
                 return
             }

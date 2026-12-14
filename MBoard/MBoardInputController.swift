@@ -15,6 +15,14 @@ final class MBoardInputController: IMKInputController {
         get { StatusBarController.shared.currentLanguage }
         set { StatusBarController.shared.setLanguage(newValue) }
     }
+    private var oneWordEnglish = false
+    private var excelMarkedEnglish = false
+    private var excelFormula = false
+    private var typingEnglish: Bool { activeLanguage == .english || oneWordEnglish }
+    private var hostID: String { NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "" }
+    private var privateInput: Bool { InputPrivacy.blocked }
+    private var undoMyanmar: (original: String, fixed: String, location: Int)?
+    private var pendingDelete: (word: String, start: Int)?
     private var composition = BurmeseComposition()
     private var committedWordPrefix = ""
     private var englishWord = ""
@@ -36,6 +44,7 @@ final class MBoardInputController: IMKInputController {
     private var englishTokenContext = EnglishTokenContext()
 
     private var suggestionsEnabled: Bool {
+        if privateInput || excelFormula { return false }
         if UserDefaults.standard.object(forKey: Self.suggestionsPrefKey) == nil {
             return true
         }
@@ -88,11 +97,17 @@ final class MBoardInputController: IMKInputController {
         resetBuffers(keepPreviousWord: false)
         CandidatesPanel.shared.hide()
         StatusBarController.shared.setActiveInputSource(false)
+        excelFormula = false
         super.deactivateServer(sender)
     }
 
     override func commitComposition(_ sender: Any!) {
-        if activeLanguage == .burmese {
+        // Excel can request a commit on every unmarked key. Temporary English
+        // has no marked text and must survive these callbacks just like English mode.
+        if excelMarkedEnglish, let client = (sender as? (IMKTextInput & NSObjectProtocol)) ?? lastClient {
+            commitPending(to: client)
+            CandidatesPanel.shared.hide()
+        } else if !typingEnglish {
             AISuggester.shared.cancelPending()
             if let client = (sender as? (IMKTextInput & NSObjectProtocol)) ?? lastClient {
                 commitPending(to: client)
@@ -110,12 +125,34 @@ final class MBoardInputController: IMKInputController {
         applySystemInputMode(mode, client: sender as? (IMKTextInput & NSObjectProtocol))
     }
 
+    static func isExcelFormula(previous: Bool, selection: NSRange, typingEquals: Bool,
+                               readFirst: () -> String?) -> Bool {
+        if selection.location == 0 {
+            if typingEquals { return true }
+            // Replacing the whole cell starts a fresh entry.
+            return selection.length == 0 && previous && readFirst() == "="
+        }
+        if selection.location == NSNotFound { return previous || typingEquals }
+        guard let first = readFirst(), !first.isEmpty else { return previous }
+        return first == "="
+    }
+
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
         guard let event, let client = sender as? (IMKTextInput & NSObjectProtocol) else {
             return false
         }
+        if IsSecureEventInputEnabled() || hostID == "com.jeffreythaw.inputmethod.MBoard" {
+            dropPendingSuggestionWork()
+            RewriteController.shared.cancel()
+            AutoGrammarController.shared.cancelAll()
+            composition = BurmeseComposition()
+            resetBuffers(keepPreviousWord: false)
+            CandidatesPanel.shared.hide()
+            return false
+        }
         switch event.type {
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            excelFormula = false
             handleMouseDown(client: client)
             return false  // never swallow the click: the host moves the caret / selects
         case .keyDown:
@@ -129,6 +166,61 @@ final class MBoardInputController: IMKInputController {
 
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let keyCode = Int(event.keyCode)
+
+        if privateInput {
+            dropPendingSuggestionWork()
+            RewriteController.shared.cancel()
+            AutoGrammarController.shared.cancelAll()
+            CandidatesPanel.shared.hide()
+            resetBuffers(keepPreviousWord: false)
+            // Retain ordinary Myanmar composition in excluded editors without learning.
+            if activeLanguage == .burmese && flags.intersection([.command,.option,.control]).isEmpty
+                && !(keyCode == kVK_Space && flags.contains(.shift)) {
+                return handleBurmeseKey(event: event, keyCode: keyCode, flags: flags, client: client)
+            }
+            if keyCode != kVK_Space || !flags.contains(.shift) || !flags.intersection([.command,.option,.control]).isEmpty {
+                commitPending(to: client)
+                return false
+            }
+        }
+        // Excel owns formula input, including its completion list and Tab key.
+        // Read only the leading character, never copy the formula into MBoard.
+        let excel = (client.bundleIdentifier() ?? hostID).lowercased() == "com.microsoft.excel"
+        if excel && !privateInput {
+            let equals = event.characters == "=" && flags.intersection([.command, .option, .control]).isEmpty
+            excelFormula = Self.isExcelFormula(previous: excelFormula, selection: client.selectedRange(),
+                                               typingEquals: equals) {
+                client.attributedSubstring(from: NSRange(location: 0, length: 1))?.string
+            }
+            if excelFormula {
+                if !composition.isEmpty || excelMarkedEnglish { commitPending(to: client) }
+                dropPendingSuggestionWork()
+                resetBuffers(keepPreviousWord: false)
+                CandidatesPanel.shared.hide()
+                if [kVK_Return, kVK_ANSI_KeypadEnter, kVK_Tab, kVK_Escape].contains(keyCode) {
+                    excelFormula = false
+                }
+                return false
+            }
+        } else {
+            excelFormula = false
+        }
+        if let pending = pendingDelete {
+            pendingDelete = nil
+            committedWordPrefix = TypingOptions.reconciledPrefix(pending.word, start: pending.start, selection: client.selectedRange()) {
+                client.attributedSubstring(from: $0)?.string
+            }
+        }
+        if let undo = undoMyanmar {
+            undoMyanmar = nil
+            if keyCode == kVK_Delete, flags.intersection([.command,.control,.option,.shift]).isEmpty,
+               let range = verified(undo.fixed, client), range.location == undo.location {
+                client.insertText(undo.original, replacementRange: range)
+                resetBuffers(keepPreviousWord: false)
+                CandidatesPanel.shared.hide()
+                return true
+            }
+        }
 
         // Auto Grammar row: Tab accepts (only if the host still shows the original sentence
         // with the caret at its end), Esc dismisses, any other key dismisses and is processed
@@ -172,6 +264,25 @@ final class MBoardInputController: IMKInputController {
             return true
         }
 
+        if activeLanguage == .burmese, keyCode == kVK_Space,
+           flags.intersection([.command, .option, .shift, .control]) == [.option, .shift],
+           TypingOptions.enabled("mixedTyping") {
+            if event.isARepeat { return true }
+            commitPending(to: client)
+            let start = !oneWordEnglish
+            resetBuffers(keepPreviousWord: false)
+            oneWordEnglish = start
+            dropPendingSuggestionWork()
+            CandidatesPanel.shared.hide()
+            return true
+        }
+        if TypingOptions.enabled("writingCommands"),
+           flags.intersection([.command, .option, .control, .shift]) == [.control, .option],
+           let command = [kVK_ANSI_T: WritingCommand.translate, kVK_ANSI_P: .professional,
+                          kVK_ANSI_W: .chat, kVK_ANSI_E: .email, kVK_ANSI_S: .shorten][keyCode] {
+            invokeAIRewrite(client: client, command: command)
+            return true
+        }
         // Shift + Space quick language switch between English and မြန်မာ
         if keyCode == kVK_Space && flags.contains(.shift) && !flags.contains(.command) && !flags.contains(.control) && !flags.contains(.option) {
             AISuggester.shared.cancelPending()
@@ -188,7 +299,7 @@ final class MBoardInputController: IMKInputController {
         }
 
         // Week-1 host-matrix spike probe (⌃⌥P). Logs IMK selection/substring/replace — no rewrite/API.
-        if keyCode == kVK_ANSI_P,
+        if keyCode == kVK_ANSI_P || (keyCode == kVK_ANSI_H && TypingOptions.enabled("writingCommands")),
            flags.contains(.control),
            flags.contains(.option),
            !flags.contains(.command),
@@ -235,6 +346,7 @@ final class MBoardInputController: IMKInputController {
                 }
             case kVK_Escape:
                 invalidatePendingEnglishCandidates()
+                CandidatesPanel.shared.dismissUntilNextKey()
                 if RewriteController.shared.isActive {
                     RewriteController.shared.cancel()
                 }
@@ -268,8 +380,36 @@ final class MBoardInputController: IMKInputController {
             scheduleAutoGrammar(for: client)
         }
 
-        if activeLanguage == .english {
-            return handleEnglishKey(event: event, keyCode: keyCode, client: client)
+        if oneWordEnglish, excel {
+            // Keep the whole term in the IME. Passing the first letter through
+            // lets Excel restart its editor, losing the temporary mode.
+            if keyCode == kVK_Delete, excelMarkedEnglish, !englishWord.isEmpty {
+                englishWord.removeLast()
+                englishTokenContext.reset()
+                englishTokenContext.typed(englishWord)
+                excelMarkedEnglish = !englishWord.isEmpty
+                setMarked(englishWord, in: client)
+                scheduleEnglishCandidates(for: client)
+                return true
+            }
+            if let text = event.characters, text.count == 1, let ch = text.first,
+               ch.isASCII && (ch.isLetter || ch.isNumber || "-_".contains(ch)) {
+                englishTokenContext.typed(ch)
+                englishWord.append(ch)
+                excelMarkedEnglish = true
+                setMarked(englishWord, in: client)
+                scheduleEnglishCandidates(for: client)
+                return true
+            }
+            if excelMarkedEnglish { commitPending(to: client) }
+        }
+        if typingEnglish {
+            let handled = handleEnglishKey(event: event, keyCode: keyCode, client: client)
+            if oneWordEnglish && [kVK_Space,kVK_Return,kVK_ANSI_KeypadEnter,kVK_Escape].contains(keyCode) {
+                resetBuffers(keepPreviousWord: false)
+                CandidatesPanel.shared.hide()
+            }
+            return handled
         } else {
             return handleBurmeseKey(event: event, keyCode: keyCode, flags: flags, client: client)
         }
@@ -419,7 +559,8 @@ final class MBoardInputController: IMKInputController {
     /// already inserted the word; the separator is inserted after we return false. Replaces the
     /// word only when the host still shows exactly it right before the caret.
     private func autocorrectEnglishWord(client: IMKTextInput & NSObjectProtocol) {
-        guard EnglishAutocorrect.isEnabled, !englishWord.isEmpty, !IsSecureEventInputEnabled(),
+        guard !TypingOptions.excluded(hostID, list: TypingOptions.text("noCorrection", default: "com.microsoft.VSCode")),
+              !TypingOptions.protects(englishWord), EnglishAutocorrect.isEnabled, !englishWord.isEmpty, !IsSecureEventInputEnabled(),
               !englishTokenContext.isTechnical else { return }
         let typed = englishWord
         let learned = Set(learnedEnglish.map { $0.lowercased() })
@@ -471,7 +612,8 @@ final class MBoardInputController: IMKInputController {
 
     private func finalizeTypedEnglishWord() {
         // Never learn pieces of an email / URL ("gmail", "com") as words.
-        guard englishWord.count >= 2, !englishTokenContext.isTechnical else {
+        guard englishWord.count >= 2, !englishTokenContext.isTechnical,
+              !TypingOptions.shortcuts.contains(where: { $0.0 == englishWord.lowercased() }) else {
             englishWord = ""
             return
         }
@@ -494,7 +636,7 @@ final class MBoardInputController: IMKInputController {
             return
         }
 
-        let canReplace = client.selectedRange().location != NSNotFound
+        let canReplace = excelMarkedEnglish || client.selectedRange().location != NSNotFound
         // Paint immediately with the last context-ranked cache, then refresh from store.
         let immediate = SmartSuggester.shared.englishSuggestions(
             wordPrefix: snapshotWord,
@@ -518,7 +660,7 @@ final class MBoardInputController: IMKInputController {
                 currentGeneration: self.englishGeneration,
                 scheduledGeneration: gen,
                 suggestionsEnabled: self.suggestionsEnabled,
-                activeIsEnglish: self.activeLanguage == .english,
+                activeIsEnglish: self.typingEnglish,
                 currentWord: self.englishWord,
                 scheduledWord: snapshotWord
             ) else { return }
@@ -537,7 +679,7 @@ final class MBoardInputController: IMKInputController {
                     currentGeneration: self.englishGeneration,
                     scheduledGeneration: gen,
                     suggestionsEnabled: self.suggestionsEnabled,
-                    activeIsEnglish: self.activeLanguage == .english,
+                    activeIsEnglish: self.typingEnglish,
                     currentWord: self.englishWord,
                     scheduledWord: snapshotWord
                   ) else { return }
@@ -548,6 +690,7 @@ final class MBoardInputController: IMKInputController {
                 CandidatesPanel.shared.show(base, near: caret, preserveSelection: true)
             }
 
+            guard !TypingOptions.protects(snapshotWord) else { return }
             let enStyle = AIUserLearner.shared.styleContext(for: .english, topLearned: ranking.words)
             AISuggester.shared.requestCompletions(
                 prefix: snapshotWord,
@@ -560,7 +703,7 @@ final class MBoardInputController: IMKInputController {
                         currentGeneration: self.englishGeneration,
                         scheduledGeneration: gen,
                         suggestionsEnabled: self.suggestionsEnabled,
-                        activeIsEnglish: self.activeLanguage == .english,
+                        activeIsEnglish: self.typingEnglish,
                         currentWord: self.englishWord,
                         scheduledWord: snapshotWord
                       ) else { return }
@@ -620,7 +763,11 @@ final class MBoardInputController: IMKInputController {
                 return true
             } else {
                 if !committedWordPrefix.isEmpty {
-                    committedWordPrefix.unicodeScalars.removeLast()
+                    // Host may erase one scalar or an entire grapheme. Reconcile on its next event.
+                    if let range = verified(committedWordPrefix, client) {
+                        pendingDelete = (committedWordPrefix, range.location)
+                    }
+                    committedWordPrefix = ""
                 } else {
                     clearPreviousWordContext()
                 }
@@ -904,7 +1051,7 @@ final class MBoardInputController: IMKInputController {
         AISuggester.shared.saveConfig(cfg)
         StatusBarController.shared.refreshMenu()
         if cfg.enabled && !cfg.hasAPIKey {
-            NSWorkspace.shared.open(AISuggester.shared.configURL)
+            KeyboardSettings.shared.show(ai: true)
         }
     }
 
@@ -950,7 +1097,8 @@ final class MBoardInputController: IMKInputController {
         return binding.matches(flags: present, key: key)
     }
 
-    private func invokeAIRewrite(client: IMKTextInput & NSObjectProtocol) {
+    private func invokeAIRewrite(client: IMKTextInput & NSObjectProtocol, command: WritingCommand? = nil) {
+        guard !privateInput else { return }
         // Explicit request: allowed even right after a click closed the popup.
         CandidatesPanel.shared.noteKeyTyped()
         if !AISuggester.shared.isReady {
@@ -961,17 +1109,18 @@ final class MBoardInputController: IMKInputController {
         invalidatePendingEnglishCandidates()
 
         let imeBuffer: String
-        if activeLanguage == .burmese {
+        if !typingEnglish {
             imeBuffer = committedWordPrefix + finalizedText(composition.text)
         } else {
             imeBuffer = englishWord
         }
 
-        let topLearned = (activeLanguage == .burmese) ? learnedBurmese : learnedEnglish
+        let topLearned = typingEnglish ? learnedEnglish : learnedBurmese
         let style = AIUserLearner.shared.styleContext(for: activeLanguage, topLearned: topLearned)
         let caret = caretScreenRect(from: client, markedLength: (displayText(composition.text) as NSString).length)
 
         RewriteController.shared.invoke(
+            command: command ?? TypingOptions.appCommand(hostID),
             client: client,
             imeBuffer: imeBuffer,
             styleContext: style,
@@ -1001,7 +1150,7 @@ final class MBoardInputController: IMKInputController {
 
     @objc private func openAIConfig(_ sender: Any?) {
         _ = AISuggester.shared.loadConfig()
-        NSWorkspace.shared.open(AISuggester.shared.configURL)
+        KeyboardSettings.shared.show(ai: true)
     }
 
     @objc private func clearLearnedWords(_ sender: Any?) {
@@ -1035,7 +1184,26 @@ final class MBoardInputController: IMKInputController {
         panel.keepOpenOnOutsideClick = { RewriteController.shared.isActive }
     }
 
+    private func verified(_ text: String, _ client: IMKTextInput) -> NSRange? {
+        TypingOptions.checkedRange(text, selection: client.selectedRange()) {
+            client.attributedSubstring(from: $0)?.string
+        }
+    }
+
     private func applyCompletion(_ completion: Completion, to client: IMKTextInput & NSObjectProtocol) {
+        guard !privateInput else { CandidatesPanel.shared.hide(); return }
+        if let original = completion.myanmarOriginal {
+            AISuggester.shared.cancelPending()
+            guard !typingEnglish, !composition.isEmpty,
+                  (committedWordPrefix + finalizedText(composition.text)).utf16.elementsEqual(original.utf16) else { return }
+            commitPending(to: client)
+            resetBuffers(keepPreviousWord: false)
+            CandidatesPanel.shared.hide()
+            guard let range = verified(original, client) else { return }
+            client.insertText(completion.title, replacementRange: range)
+            undoMyanmar = (original, completion.title, range.location)
+            return
+        }
         AISuggester.shared.cancelPending()
         englishGeneration &+= 1
 
@@ -1056,7 +1224,7 @@ final class MBoardInputController: IMKInputController {
 
         // "Keep" row: the typed spelling is intended. Insert nothing, stop autocorrect from
         // touching it (this session) and learn it so it ranks as a known word.
-        if completion.action == .keep, activeLanguage == .english {
+        if completion.action == .keep, typingEnglish {
             let typed = englishWord.isEmpty ? completion.title : englishWord
             autocorrectRejected.insert(typed.lowercased())
             LearnedWordStore.shared.record(typed, language: .english, previous: previousCompletedWord)
@@ -1068,7 +1236,7 @@ final class MBoardInputController: IMKInputController {
         // Rewrite variants / confirm / error rows — never fall through to word-completion insert.
         if completion.isRewrite || completion.isNonInsertableRow || RewriteController.shared.isActive {
             let caret = caretScreenRect(from: client, markedLength: (displayText(composition.text) as NSString).length)
-            let topLearned = (activeLanguage == .burmese) ? learnedBurmese : learnedEnglish
+            let topLearned = typingEnglish ? learnedEnglish : learnedBurmese
             let style = AIUserLearner.shared.styleContext(for: activeLanguage, topLearned: topLearned)
             let handled = RewriteController.shared.handlePick(
                 completion,
@@ -1094,27 +1262,34 @@ final class MBoardInputController: IMKInputController {
             }
         }
 
-        if activeLanguage == .english {
+        if typingEnglish {
             let typed = englishWord
             englishWord = ""
             CandidatesPanel.shared.hide()
 
-            if typed.isEmpty {
+            if excelMarkedEnglish {
+                excelMarkedEnglish = false
+                client.insertText(completion.title, replacementRange: notFoundRange)
+            } else if typed.isEmpty {
                 client.insertText(completion.title, replacementRange: notFoundRange)
             } else if completion.title.hasPrefix(typed) {
+                let selection = client.selectedRange()
+                if selection.location != NSNotFound {
+                    guard selection.length == 0, selection.location >= typed.utf16.count else { return }
+                    let range = NSRange(location: selection.location - typed.utf16.count, length: typed.utf16.count)
+                    if let actual = client.attributedSubstring(from: range)?.string, actual != typed { return }
+                }
                 let tail = String(completion.title.dropFirst(typed.count))
                 if !tail.isEmpty {
                     client.insertText(tail, replacementRange: notFoundRange)
                 }
             } else {
-                let sel = client.selectedRange()
-                let typedLen = (typed as NSString).length
-                if sel.location != NSNotFound && sel.location >= typedLen {
-                    let rep = NSRange(location: sel.location - typedLen, length: typedLen)
-                    client.insertText(completion.title, replacementRange: rep)
-                } else {
-                    client.insertText(completion.suffix, replacementRange: notFoundRange)
-                }
+                guard let range = verified(typed, client) else { return }
+                client.insertText(completion.title, replacementRange: range)
+            }
+            if completion.isShortcut {
+                clearPreviousWordContext()
+                return
             }
 
             LearnedWordStore.shared.record(completion.title, language: .english, previous: previousCompletedWord)
@@ -1142,13 +1317,20 @@ final class MBoardInputController: IMKInputController {
         }
     }
 
+    private func myanmarRows(_ raw: String, _ rows: [Completion]) -> [Completion] {
+        guard TypingOptions.enabled("myCorrections"), let fixed = TypingOptions.correction(raw) else { return rows }
+        var row = Completion(title: fixed, suffix: "")
+        row.myanmarOriginal = raw
+        return [row] + rows.filter { $0.title != fixed }.prefix(4)
+    }
+
     private func refreshBurmeseCandidates(for client: IMKTextInput) {
         guard suggestionsEnabled else {
             CandidatesPanel.shared.hide()
             return
         }
         let fullBefore = committedWordPrefix + finalizedText(composition.text)
-        guard !fullBefore.isEmpty else {
+        guard fullBefore.unicodeScalars.count >= 2 else {
             CandidatesPanel.shared.hide()
             return
         }
@@ -1158,12 +1340,12 @@ final class MBoardInputController: IMKInputController {
         let caret = caretScreenRect(from: client, markedLength: markedLen)
 
         // Paint immediately with the last context-ranked cache, then refresh from store.
-        let immediate = SmartSuggester.shared.burmeseSuggestions(
+        let immediate = myanmarRows(snapshotBefore, SmartSuggester.shared.burmeseSuggestions(
             before: snapshotBefore,
             previousWord: prevWord,
             learned: learnedBurmese,
             limit: 5
-        )
+        ))
         if immediate.isEmpty {
             CandidatesPanel.shared.hide()
         } else {
@@ -1173,15 +1355,15 @@ final class MBoardInputController: IMKInputController {
         Task { @MainActor [weak self, weak lastClient] in
             guard let self else { return }
             let ranking = await LearnedWordStore.shared.ranking(for: .burmese, previous: prevWord)
-            guard self.activeLanguage == .burmese,
+            guard self.suggestionsEnabled, !self.typingEnglish,
                   (self.committedWordPrefix + self.finalizedText(self.composition.text)) == snapshotBefore else { return }
             self.learnedBurmese = ranking.words
-            let base = SmartSuggester.shared.burmeseSuggestions(
+            let base = self.myanmarRows(snapshotBefore, SmartSuggester.shared.burmeseSuggestions(
                 before: snapshotBefore,
                 previousWord: prevWord,
                 learned: ranking.words,
                 limit: 5
-            )
+            ))
             guard let activeClient = lastClient else { return }
             let updatedCaret = self.caretScreenRect(
                 from: activeClient,
@@ -1201,7 +1383,7 @@ final class MBoardInputController: IMKInputController {
                 userStyleContext: mmStyle
             ) { [weak self, weak lastClient] aiItems in
                 guard let self, let activeClient = lastClient,
-                      self.activeLanguage == .burmese,
+                      self.suggestionsEnabled, !self.typingEnglish,
                       (self.committedWordPrefix + self.finalizedText(self.composition.text)) == snapshotBefore else { return }
                 let merged = Self.mergeWithAI(base: base, ai: aiItems, limit: 5)
                 let aiCaret = self.caretScreenRect(
@@ -1230,6 +1412,7 @@ final class MBoardInputController: IMKInputController {
     }
 
     private func rememberCompletedWord(_ word: String) {
+        SmartSuggester.shared.observeChain(antecedentCompletedWord, previousCompletedWord, word)
         antecedentCompletedWord = previousCompletedWord
         previousCompletedWord = word
         AIUserLearner.shared.noteCommittedWord(
@@ -1385,6 +1568,13 @@ final class MBoardInputController: IMKInputController {
     }
 
     private func commitPending(to client: IMKTextInput) {
+        if excelMarkedEnglish {
+            excelMarkedEnglish = false
+            let term = englishWord
+            englishWord = ""
+            englishGeneration &+= 1
+            if !term.isEmpty { client.insertText(term, replacementRange: notFoundRange) }
+        }
         guard !composition.isEmpty else { return }
         let text = finalizedText(composition.text)
         composition = BurmeseComposition()
@@ -1394,6 +1584,12 @@ final class MBoardInputController: IMKInputController {
     }
 
     private func resetBuffers(keepPreviousWord: Bool) {
+        oneWordEnglish = false
+        excelMarkedEnglish = false
+        undoMyanmar = nil
+        pendingDelete = nil
+        autocorrectUndo = nil
+        englishGeneration &+= 1
         committedWordPrefix = ""
         englishWord = ""
         englishTokenContext.reset()
@@ -1403,27 +1599,47 @@ final class MBoardInputController: IMKInputController {
     }
 
     private func caretScreenRect(from client: IMKTextInput, markedLength: Int) -> NSRect {
+        // Prefer the actual insertion point over a composition-relative offset,
+        // which some hosts interpret as the first line of the document.
+        let sel = client.selectedRange()
         var rect = NSRect.zero
-        _ = client.attributes(forCharacterIndex: max(0, markedLength), lineHeightRectangle: &rect)
-        if rect == .zero {
-            _ = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &rect)
+        if sel.location != NSNotFound {
+            rect = client.firstRect(forCharacterRange: NSRange(location: sel.location, length: 0), actualRange: nil)
         }
-        if rect == .zero {
-            let sel = client.selectedRange()
-            if sel.location != NSNotFound {
-                rect = client.firstRect(forCharacterRange: NSRange(location: sel.location, length: 0), actualRange: nil)
-            }
+        // Some hosts (seen with build 17) report a plausible height at a point far off every
+        // screen, which put the popup thousands of points below the display.
+        func usable(_ r: NSRect) -> Bool {
+            r.height > 0 && r.height <= 120 && CandidatesPanel.isOnScreen(r)
         }
-        if rect == .zero {
+        if !usable(rect) {
+            _ = client.attributes(forCharacterIndex: max(0, markedLength), lineHeightRectangle: &rect)
+        }
+        if !usable(rect) {
             let mouse = NSEvent.mouseLocation
             rect = NSRect(x: mouse.x, y: mouse.y, width: 0, height: 20)
+        }
+        if (client.bundleIdentifier() ?? hostID).lowercased() == "com.microsoft.excel",
+           TypingOptions.enabled("popupSmart", default: true) {
+            // Excel may return the editing row for the full marked range, but a
+            // smaller glyph rectangle for the caret. Exclude both on the same line.
+            let marked = client.markedRange()
+            if marked.location != NSNotFound && marked.length > 0 {
+                let region = client.firstRect(forCharacterRange: marked, actualRange: nil)
+                if region.height > 0 && region.height < 1000 &&
+                    region.maxY >= rect.minY && region.minY <= rect.maxY {
+                    let union = rect.union(region)
+                    rect.origin.y = union.minY
+                    rect.size.height = union.height
+                }
+            }
+            rect = rect.insetBy(dx: 0, dy: 6)
         }
         return rect
     }
 
     private func recordTypedBurmeseWordIfValid() -> String? {
         let word = committedWordPrefix + finalizedText(composition.text)
-        guard word.unicodeScalars.count >= 2,
+        guard !privateInput, word.unicodeScalars.count >= 2,
               word.unicodeScalars.allSatisfy({ (0x1000...0x103F).contains($0.value) }) else {
             return nil
         }
