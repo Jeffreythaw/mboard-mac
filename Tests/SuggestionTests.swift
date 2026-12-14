@@ -324,7 +324,8 @@ import Foundation
         let all = try! String(contentsOf: url, encoding: .utf8).split(separator: "\n").map(String.init)
         for prefix in ["အ","မ","ပြ","စစ်","ကျေး"] {
             let reference = all.filter { $0 != prefix && $0.utf8.starts(with: prefix.utf8) }
-                .map { ($0, BurmeseWordList.rankScore($0, prefixLen: prefix.unicodeScalars.count)) }
+                .map { ($0, BurmeseWordList.rankScore($0, prefixLen: prefix.unicodeScalars.count)
+                    - BurmeseWordList.frequencyBonus(count: BurmeseWordList.shared.frequency(of: $0))) }
                 .sorted { $0.1 < $1.1 }.prefix(6).map { $0.0 }
             let start = Date()
             let top = BurmeseWordList.shared.matches(prefix, limit: 6)
@@ -345,6 +346,14 @@ import Foundation
             if let saved { UserDefaults.standard.set(saved, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
         }
         check("other options stay off", !TypingOptions.enabled("mboardTestUnsetOption"), "")
+        // Corpus frequency (BurmeseWordFreq.txt) lifts everyday words over rare dictionary entries.
+        let freqKyay = Completions.burmeseDictionaryMatches("ကျေး")
+        check("freq ကျေး -> ကျေးဇူး first", freqKyay.first == "ကျေးဇူး", "\(freqKyay)")
+        let freqMyan = Completions.burmeseDictionaryMatches("မြန်")
+        check("freq မြန် -> မြန်မာ first", freqMyan.first == "မြန်မာ", "\(freqMyan)")
+        let freqSa = Completions.burmeseDictionaryMatches("စာ")
+        check("freq စာ -> စာအုပ် in top 6", freqSa.contains("စာအုပ်"), "\(freqSa)")
+
         precondition(fails == 0, "\(fails) suggestion test(s) failed")
         print("All suggestion tests passed")
     }

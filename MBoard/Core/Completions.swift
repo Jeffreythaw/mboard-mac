@@ -855,6 +855,11 @@ enum Completions {
         Dictionary(uniqueKeysWithValues: conversational.enumerated().map { ($0.element, $0.offset) })
     }()
 
+    /// Dictionary-only Burmese matches (length + corpus-frequency ranking). For headless tests.
+    static func burmeseDictionaryMatches(_ prefix: String, limit: Int = 6) -> [String] {
+        BurmeseWordList.shared.matches(prefix, limit: limit)
+    }
+
     /// Lower is better. Used by headless U3 tests and conversational match ordering.
     static func burmeseConversationalRankScore(_ word: String, prefix: String) -> Int {
         conversationalRankScore(word, prefixLen: prefix.unicodeScalars.count)
@@ -1006,9 +1011,36 @@ struct BurmeseWordList {
         let bundle = Bundle.main
         #endif
         guard let url = bundle.url(forResource: "BurmeseWords", withExtension: "txt"),
-              let data = try? Data(contentsOf: url) else { words = []; return }
+              let data = try? Data(contentsOf: url) else { words = []; frequencies = [:]; return }
         words = Array(data).split(separator: 10)
+        frequencies = Self.loadFrequencies(bundle: bundle)
     }
+
+    /// Corpus counts (myWord unigram list, MIT) for ~15k everyday words; see BurmeseWordFreq-LICENSE.txt.
+    private let frequencies: [String: Int]
+
+    private static func loadFrequencies(bundle: Bundle) -> [String: Int] {
+        guard let url = bundle.url(forResource: "BurmeseWordFreq", withExtension: "txt"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
+        var result: [String: Int] = [:]
+        result.reserveCapacity(16_000)
+        for line in text.split(separator: "\n") {
+            guard let tab = line.firstIndex(of: "\t"),
+                  let count = Int(line[line.index(after: tab)...]) else { continue }
+            result[String(line[..<tab])] = count
+        }
+        return result
+    }
+
+    /// Bonus subtracted from the length penalty: ~log2(count), capped so a very common long
+    /// word still cannot beat a short exact continuation by too much.
+    static let maxFrequencyBonus = 14
+    static func frequencyBonus(count: Int) -> Int {
+        guard count > 1 else { return 0 }
+        return min(maxFrequencyBonus, Int(log2(Double(count))))
+    }
+
+    func frequency(of word: String) -> Int { frequencies[word] ?? 0 }
 
     private func lowerBound(_ needle: String.UTF8View) -> Int {
         // The bundled lines are sorted by UTF-8. Search by bytes so a partial
@@ -1032,17 +1064,20 @@ struct BurmeseWordList {
         let needle = prefix.utf8
         let start = lowerBound(needle)
         guard limit > 0, !prefix.isEmpty else { return [] }
-        // Keep only the best k. Myanmar scalars occupy at most three UTF-8 bytes
-        // in this dictionary, so longer entries can often be ruled out cheaply.
+        // Keep only the best k over the whole prefix range (frequent words can sit far down
+        // the sorted list). Score = length penalty minus corpus frequency bonus, so common
+        // everyday words lead and long dictionary glosses sink. Myanmar scalars occupy at most
+        // three UTF-8 bytes here, so long entries can often be ruled out cheaply.
         let length = prefix.unicodeScalars.count
         var best: [(score: Int, word: String)] = []
         for bytes in words[start...] {
             guard bytes.starts(with: needle) else { break }
             if bytes.count == needle.count { continue }
             if best.count == limit, let worst = best.last,
-               (bytes.count - needle.count + 2) / 3 >= worst.score { continue }
+               (bytes.count - needle.count + 2) / 3 - Self.maxFrequencyBonus >= worst.score { continue }
             let word = String(decoding: bytes, as: UTF8.self)
             let score = Self.rankScore(word, prefixLen: length)
+                - Self.frequencyBonus(count: frequency(of: word))
             let slot = best.firstIndex { $0.score > score } ?? best.count
             if slot < limit {
                 best.insert((score, word), at: slot)
