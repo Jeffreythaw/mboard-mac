@@ -1606,10 +1606,12 @@ final class MBoardInputController: IMKInputController {
         if sel.location != NSNotFound {
             rect = client.firstRect(forCharacterRange: NSRange(location: sel.location, length: 0), actualRange: nil)
         }
-        // Some hosts (seen with build 17) report a plausible height at a point far off every
-        // screen, which put the popup thousands of points below the display.
+        // Some hosts report a plausible height at a point far off every screen. Excel also
+        // alternates that with a denormal rect at (0, 0) (height ~1e-314), which put the bar in
+        // the screen corner on one key and at the mouse on the next. Require a real line height.
         func usable(_ r: NSRect) -> Bool {
-            r.height > 0 && r.height <= 120 && CandidatesPanel.isOnScreen(r)
+            r.height >= 4 && r.height <= 120 && r.origin.x.isFinite && r.origin.y.isFinite
+                && CandidatesPanel.isOnScreen(r)
         }
         if !usable(rect) {
             _ = client.attributes(forCharacterIndex: max(0, markedLength), lineHeightRectangle: &rect)

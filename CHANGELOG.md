@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Local 0.6.1 (19) · 14 Dec 2026
+
+- Fix the suggestion bar jumping between two places in Excel. Excel gives MBoard no usable caret position: it alternates an empty rectangle at the screen's corner with one far off screen, so the bar showed at the bottom-left corner on one key and at the mouse on the next. MBoard now ignores rectangles without a real line height and stays at one position.
+
 ### Local 0.6.1 (18) · 14 Dec 2026
 
 - Fix the suggestion bar never appearing: some hosts report the caret far off every screen, and the bar was placed there (seen at y = −393090). MBoard now falls back to the line rectangle or the mouse position when the caret is off screen, and always keeps the bar inside the visible screen.
