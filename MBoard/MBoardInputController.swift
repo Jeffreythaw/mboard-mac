@@ -1458,6 +1458,15 @@ final class MBoardInputController: IMKInputController {
     private func scheduleAutoGrammar(for client: IMKTextInput & NSObjectProtocol) {
         AutoGrammarController.shared.textKeyTyped(
             client: client,
+            isTyping: { [weak self] in
+                guard let self else { return false }
+                if !self.composition.isEmpty || !self.englishWord.isEmpty { return true }
+                // Word suggestions on screen (not our own Auto Grammar rows) mean a word is open.
+                if CandidatesPanel.shared.isShowing,
+                   let first = CandidatesPanel.shared.acceptTabCandidate(),
+                   !first.isAutoGrammar, !first.isAutoGrammarNotice { return true }
+                return false
+            },
             prepare: { [weak self, client] in
                 // Commit composing Burmese and close word suggestions so the host text
                 // is exactly what the user sees before it is read.

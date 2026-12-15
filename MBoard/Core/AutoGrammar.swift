@@ -34,6 +34,8 @@ enum AutoGrammarSentence {
         var trailingUTF16: Int = 0
         /// True when the text has no sentence terminator yet (user paused mid-sentence).
         var unfinished: Bool = false
+        /// True when a half-typed last word was left out (it stays in the host, untouched).
+        var excludesTrailingWord: Bool = false
         var utf16Length: Int { (text as NSString).length }
     }
 
@@ -68,6 +70,24 @@ enum AutoGrammarSentence {
         }
         while start < end, chars[start].isWhitespace || closers.contains(chars[start]) { start += 1 }
         guard start < end else { return nil }
+        // No space before the caret: the last word may still be half typed ("ကျေး", "quo").
+        // Leave it out of what is read, sent and replaced; it is the user's, not the model's.
+        if trailing.isEmpty {
+            var cut = end
+            while cut > start, !chars[cut - 1].isWhitespace { cut -= 1 }
+            let kept = cut
+            while cut > start, chars[cut - 1].isWhitespace { cut -= 1 }
+            guard cut > start else { return nil }
+            let text = String(chars[start..<cut])
+            guard text.filter({ $0.isLetter }).count >= minLettersUnfinished else { return nil }
+            return Extracted(
+                text: text,
+                utf16Offset: (String(chars[0..<start]) as NSString).length,
+                trailingUTF16: (String(chars[cut..<chars.count]) as NSString).length,
+                unfinished: true,
+                excludesTrailingWord: kept < end
+            )
+        }
         let text = String(chars[start..<end])
         guard text.filter({ $0.isLetter }).count >= minLettersUnfinished else { return nil }
         let prefix = String(chars[0..<start])
@@ -307,6 +327,32 @@ enum AutoGrammarDecision {
         return normalizeWhitespace(original) != normalizeWhitespace(corrected)
     }
 
+    /// Grammar fixes only: refuse a result that continues the text (completes the last word,
+    /// adds words at the end) or brings in content words the writer never used. Seen live:
+    /// "မင်္ဂလာပါ ကျေး" came back as "မင်္ဂလာပါ ကျေးဇူးတင်ပါတယ်".
+    static func addsContent(original: String, corrected: String) -> Bool {
+        func core(_ s: String) -> String {
+            var t = normalizeWhitespace(s)
+            while let last = t.last, AutoGrammarSentence.terminators.contains(last)
+                    || AutoGrammarSentence.closers.contains(last) || last == "," || last == "၊" {
+                t.removeLast()
+            }
+            return t.trimmingCharacters(in: .whitespaces)
+        }
+        let o = core(original), c = core(corrected)
+        guard !o.isEmpty else { return true }
+        // Pure continuation: same text with more after it.
+        if c.count > o.count, c.lowercased().hasPrefix(o.lowercased()) { return true }
+        // Myanmar has no spaces between words, so count Myanmar letters instead of words.
+        func myanmarLetters(_ s: String) -> Int {
+            s.unicodeScalars.filter { (0x1000...0x102A).contains($0.value) || (0x103F...0x104F).contains($0.value) }.count
+        }
+        let mo = myanmarLetters(o), mc = myanmarLetters(c)
+        if mc > mo + max(2, mo / 5) { return true }
+        // English: content words that are not spelling fixes or word forms of the writer's own.
+        return !LocalEditCheck.addedWords(source: o, result: c).isEmpty
+    }
+
     /// Placeholder / Zawgyi / runaway checks shared with Rewrite.
     static func isAcceptable(corrected: String, masked: String) -> Bool {
         RewriteMasking.isAcceptableVariant(corrected, sourceMasked: masked)
@@ -507,6 +553,8 @@ enum AutoGrammarCounters {
         case undone           // ⌃⌥Z restored the original
         case skipMidText      // text after the caret on the same line (mid-text edit)
         case skipShort        // nothing (or too little) typed on this line to check
+        case skipTyping       // a word is still being typed (composition / word suggestions)
+        case addedContent     // result completed or extended the text: not applied
     }
 
     static func skipKey(_ skip: AutoGrammarGate.Skip) -> Key {

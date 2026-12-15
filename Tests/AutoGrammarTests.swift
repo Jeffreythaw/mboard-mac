@@ -109,7 +109,8 @@ import Foundation
         // --- Idle extraction (unfinished sentences) ---
         do {
             let u = AutoGrammarSentence.extractCurrent(from: "Hello team. i has send the file yesterday")
-            check("idle: unfinished sentence", u?.text == "i has send the file yesterday", u?.text ?? "nil")
+            check("idle: half-typed last word left out", u?.text == "i has send the file" && u?.excludesTrailingWord == true, u?.text ?? "nil")
+            check("idle: left-out word counted as trailing", u?.trailingUTF16 == (" yesterday" as NSString).length, "\(String(describing: u?.trailingUTF16))")
             check("idle: unfinished flag", u?.unfinished == true)
             check("idle: offset", u?.utf16Offset == 12, "\(String(describing: u?.utf16Offset))")
             let t = AutoGrammarSentence.extractCurrent(from: "i has send the file yesterday ")
@@ -118,12 +119,29 @@ import Foundation
             check("idle: finished + space", f?.text == "i has send the file yesterday." && f?.unfinished == false && f?.trailingUTF16 == 1)
             check("idle: too short unfinished", AutoGrammarSentence.extractCurrent(from: "ok sure") == nil)
             check("idle: empty line after newline", AutoGrammarSentence.extractCurrent(from: "Done.\n") == nil)
-            let mm = AutoGrammarSentence.extractCurrent(from: "ပထမစာ။ ဖိုင်ပို့ပေးပါဦး မရောက်သေးဘူး")
-            check("idle: Myanmar unfinished", mm?.text == "ဖိုင်ပို့ပေးပါဦး မရောက်သေးဘူး" && mm?.unfinished == true, mm?.text ?? "nil")
+            let mm = AutoGrammarSentence.extractCurrent(from: "ပထမစာ။ ဖိုင်ပို့ပေးပါဦး မရောက်သေးဘူး ")
+            check("idle: Myanmar unfinished (space typed)", mm?.text == "ဖိုင်ပို့ပေးပါဦး မရောက်သေးဘူး" && mm?.unfinished == true, mm?.text ?? "nil")
+            // Live bug: pausing after "ကျေး" sent "မင်္ဂလာပါ ကျေး" and the AI completed the word.
+            check("idle: Myanmar half-typed word never sent", AutoGrammarSentence.extractCurrent(from: "မင်္ဂလာပါ ကျေး") == nil)
+            check("idle: single half-typed word never sent", AutoGrammarSentence.extractCurrent(from: "ကျေးဇူးတင်") == nil)
+            let en = AutoGrammarSentence.extractCurrent(from: "Please send the quo")
+            check("idle: English half-typed word never sent", en?.text == "Please send the" && en?.excludesTrailingWord == true, en?.text ?? "nil")
+            let mm2 = AutoGrammarSentence.extractCurrent(from: "ဖိုင်ပို့ပေးပါဦး မရောက်သေးဘူး ကျေး")
+            check("idle: Myanmar text before the half word kept", mm2?.text == "ဖိုင်ပို့ပေးပါဦး မရောက်သေးဘူး" && mm2?.excludesTrailingWord == true, mm2?.text ?? "nil")
+            let done = AutoGrammarSentence.extractCurrent(from: "i has send the file yesterday.")
+            check("idle: finished sentence unaffected", done?.text == "i has send the file yesterday." && done?.unfinished == false)
         }
 
         // --- Auto-apply helpers ---
         do {
+            check("adds: completed Myanmar word rejected", AutoGrammarDecision.addsContent(original: "မင်္ဂလာပါ ကျေး", corrected: "မင်္ဂလာပါ ကျေးဇူးတင်ပါတယ်"))
+            check("adds: completed English word rejected", AutoGrammarDecision.addsContent(original: "Please send the quo", corrected: "Please send the quotation"))
+            check("adds: words appended rejected", AutoGrammarDecision.addsContent(original: "i has send the file", corrected: "I have sent the file to the client"))
+            check("adds: invented content word rejected", AutoGrammarDecision.addsContent(original: "i like donut", corrected: "I like tasty donuts"))
+            check("adds: grammar fix allowed", !AutoGrammarDecision.addsContent(original: "i has send the file yesterday.", corrected: "I sent the file yesterday."))
+            check("adds: spelling + article allowed", !AutoGrammarDecision.addsContent(original: "i recieve a email", corrected: "I received an email"))
+            check("adds: final period alone allowed", !AutoGrammarDecision.addsContent(original: "the file is ready", corrected: "The file is ready."))
+            check("adds: Myanmar particle fix allowed", !AutoGrammarDecision.addsContent(original: "ဖိုင်ပို့ပေးပါဦး မရောက်သေးဘူး", corrected: "ဖိုင်ပို့ပေးပါဦး၊ မရောက်သေးပါဘူး"))
             check("no added final period", AutoGrammarDecision.keepTrailingPunctuation(original: "i has send it", corrected: "I have sent it.") == "I have sent it")
             check("finished keeps punctuation", AutoGrammarDecision.keepTrailingPunctuation(original: "i has send it.", corrected: "I have sent it.") == "I have sent it.")
             check("safe: similar length", AutoGrammarDecision.isSafeForAutoApply(original: "i has send the file yesterday", corrected: "I sent the file yesterday"))

@@ -128,6 +128,7 @@ final class AutoGrammarController {
     /// right before the read, so the host holds exactly what the user sees.
     func textKeyTyped(
         client: IMKTextInput & NSObjectProtocol,
+        isTyping: @escaping () -> Bool,
         prepare: @escaping () -> Void,
         present: @escaping ([Completion]) -> Void
     ) {
@@ -146,7 +147,8 @@ final class AutoGrammarController {
             // A newer keystroke cancelled us: normal while typing, not counted.
             guard let self, !Task.isCancelled, self.generation.isCurrent(token) else { return }
             AutoGrammarCounters.increment(.armed)
-            self.fire(client: client, bundleID: bundleID, token: token, prepare: prepare, present: present)
+            self.fire(client: client, bundleID: bundleID, token: token,
+                      isTyping: isTyping, prepare: prepare, present: present)
         }
     }
 
@@ -245,10 +247,18 @@ final class AutoGrammarController {
         client: IMKTextInput & NSObjectProtocol,
         bundleID: String,
         token: UInt64,
+        isTyping: () -> Bool,
         prepare: @escaping () -> Void,
         present: @escaping ([Completion]) -> Void
     ) {
         AutoGrammarCounters.increment(.fired)
+        // A word is still being typed (Burmese composition, an English word with its
+        // suggestions open): a pause is not the end of the word. Never commit it for the user.
+        if isTyping() {
+            note("waiting (word still being typed)")
+            AutoGrammarCounters.increment(.skipTyping)
+            return
+        }
         guard !RewriteController.shared.isActive else {
             AutoGrammarCounters.increment(.skipBusy)
             return
@@ -393,6 +403,11 @@ final class AutoGrammarController {
                 : restored0
             guard AutoGrammarDecision.shouldShow(original: sentence, corrected: restored, changed: true) else {
                 AutoGrammarCounters.increment(.noChange)
+                return
+            }
+            guard !AutoGrammarDecision.addsContent(original: sentence, corrected: restored) else {
+                self.note("not applied (the AI added words)")
+                AutoGrammarCounters.increment(.addedContent)
                 return
             }
             let p = Pending(sentence: sentence, range: range, trailing: trailing, corrected: restored, bundleID: bundleID)

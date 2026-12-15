@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.7.4 (31) · 15 Dec 2026
+
+- **Auto Grammar no longer finishes the word you are typing.** With Auto Grammar on, pausing after the first syllable "ကျေး" replaced it with "ကျေးဇူးတင်ပါတယ်" and showed "Grammar fixed". The pause timer committed the unfinished Burmese composition, sent the half-typed text, and accepted the AI's completion. Now:
+  - Auto Grammar waits while a word is still being typed (Burmese composition, an English word, or word suggestions on screen); it never commits text for you.
+  - With no space before the caret, the last word is left out of what is read, sent and replaced.
+  - A result that continues the text, completes the last word, or adds words you did not write (English content words, or extra Myanmar text) is not applied. The menu status says "not applied (the AI added words)".
+- Real fixes still apply: spelling, word forms, articles, punctuation and Myanmar particles.
+
 ## 0.7.3 (30) · 15 Dec 2026
 
 - **Suggestion bar no longer covers large text.** TextEdit and other standard Mac text views give MBoard the caret position one line too high (they use the top of the line as its origin). At 12 pt the error hid inside the gap under the line, but at 30 pt and larger the bar sat on top of the words being typed. MBoard now checks that position against the line-height rectangle the app also reports and corrects it, so the bar sits fully below the line at any font size. The correction applies only when the caret position is exactly one line above that rectangle, so hosts that report the right position (checked with a WebKit text box) are not moved.

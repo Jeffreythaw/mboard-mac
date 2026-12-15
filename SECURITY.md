@@ -13,7 +13,7 @@ Please report security problems privately. On GitHub, open this repository's **S
 
 ## What to include
 
-- MBoard version (the first line of the MBoard menu, e.g. **MBoard 0.7.3 (30)**), macOS version, and Mac model (Apple silicon or Intel).
+- MBoard version (the first line of the MBoard menu, e.g. **MBoard 0.7.4 (31)**), macOS version, and Mac model (Apple silicon or Intel).
 - The host app and its version.
 - Steps that reproduce the problem, using invented text.
 

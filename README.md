@@ -7,9 +7,11 @@ A native macOS Burmese (Myanmar Unicode) and English input method (`InputMethodK
 - The **AI Writing panel** (⌃⌥R: Improve, Translate, Adjust Tone, Reply) runs Qwen 4B through a bundled llama.cpp helper, or a running Ollama.
 
 <p>
-  <a href="docs/images/01-burmese-suggestions.png"><img src="docs/images/01-burmese-suggestions.png" width="32%" alt="Burmese suggestion bar in TextEdit"></a> <a href="docs/images/02-english-suggestions.png"><img src="docs/images/02-english-suggestions.png" width="32%" alt="English suggestion bar in TextEdit"></a> <a href="docs/images/03-menu.png"><img src="docs/images/03-menu.png" width="32%" alt="MBoard menu with version and Local Models"></a>
+  <img src="docs/images/01-burmese-suggestions.png" width="49%" alt="Burmese suggestion bar below the line in TextEdit"> <img src="docs/images/02-english-suggestions.png" width="49%" alt="English suggestion bar below the line in TextEdit">
   <br>
-  <a href="docs/images/04-ai-writing-improve.png"><img src="docs/images/04-ai-writing-improve.png" width="32%" alt="AI Writing panel, Improve tab"></a> <a href="docs/images/05-ai-writing-result.png"><img src="docs/images/05-ai-writing-result.png" width="32%" alt="AI Writing result preview"></a> <a href="docs/images/06-local-translate.png"><img src="docs/images/06-local-translate.png" width="32%" alt="Local Translate preview"></a>
+  <img src="docs/images/04-ai-writing-improve.png" width="49%" alt="AI Writing panel, Improve tab"> <img src="docs/images/05-ai-writing-result.png" width="49%" alt="AI Writing result from Qwen 4B, Check Grammar">
+  <br>
+  <img src="docs/images/06-local-translate.png" width="49%" alt="Local Translate preview, English to Myanmar">
 </p>
 
 ## Credits & Attribution
@@ -27,7 +29,7 @@ A native macOS Burmese (Myanmar Unicode) and English input method (`InputMethodK
 3. **Pkg:** builds are ad-hoc signed and not notarized, so Gatekeeper blocks a normal double-click. Right-click the file → **Open** the first time.
 4. Enable **MBoard** in **System Settings → Keyboard → Input Sources → Edit…** if it is not already active.
 
-The first line of the MBoard menu shows the installed version, e.g. **MBoard 0.7.3 (30)**. Settings → Diagnostics shows it too. MBoard checks the latest GitHub release 15 seconds after launch and then once a day. You can turn this off with **Automatic Update Checks**. An update installs only when its `.sha256` checksum matches. If the new version fails to launch, the previous one is restored.
+The first line of the MBoard menu shows the installed version, e.g. **MBoard 0.7.4 (31)**. Settings → Diagnostics shows it too. MBoard checks the latest GitHub release 15 seconds after launch and then once a day. You can turn this off with **Automatic Update Checks**. An update installs only when its `.sha256` checksum matches. If the new version fails to launch, the previous one is restored.
 
 Requirements: macOS 14 or later. Local Translate runs on Apple silicon and Intel Macs. The bundled AI Writing engine (Qwen 4B) needs Apple silicon; Intel Macs can use Ollama instead.
 
@@ -115,6 +117,9 @@ These features send text to a provider **only after you enter an API key** in Se
 | ⌃⌥T / P / W / E / S | Cloud writing commands (only when enabled) |
 
 ### Menu bar icon
+
+<img src="docs/images/03-menu.png" width="420" alt="MBoard menu: version 0.7.3 (30), AI Writing, Local Models submenu">
+
 The animated keyboard icon uses Myanmar-flag colours in MM mode and blue / cyan / violet in EN mode. A monochrome version is available via **Colorful Keyboard Icon**. The icon is dimmed when another input source is active. Animation stops after about 10 s idle and follows Reduce Motion. A ✦ badge shows while an AI request is running.
 
 ## Privacy
