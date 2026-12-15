@@ -14,15 +14,24 @@ if ! command -v cmake >/dev/null 2>&1 && [ ! -x build/cmake-venv/bin/cmake ]; th
     build/cmake-venv/bin/pip install --quiet cmake
 fi
 CMAKE_BIN="$(command -v cmake 2>/dev/null || echo "$PWD/build/cmake-venv/bin/cmake")"
-# Rebuild when the cached translator isn't universal yet.
-if [ ! -x "$HELPERS_DIR/mboard-local-translator" ] \
-   || ! lipo -archs "$HELPERS_DIR/mboard-local-translator" | grep -q x86_64; then
+# Rebuild a cached helper when it is missing, when its build recipe changed (pinned versions
+# live in build.sh, so a stamp of its SHA-256 sits beside the binary), or when the translator
+# is not universal yet.
+stamp_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
+needs_build() {  # helper-path recipe-path
+    [ ! -x "$1" ] || [ ! -f "$1.recipe" ] || [ "$(cat "$1.recipe")" != "$(stamp_of "$2")" ]
+}
+T="$HELPERS_DIR/mboard-local-translator"
+if needs_build "$T" tools/local-translation/build.sh || ! lipo -archs "$T" | grep -q x86_64; then
     echo "Building local translator helper (universal)..."
-    CMAKE="$CMAKE_BIN" tools/local-translation/build.sh "$PWD/$HELPERS_DIR/mboard-local-translator"
+    CMAKE="$CMAKE_BIN" tools/local-translation/build.sh "$PWD/$T"
+    stamp_of tools/local-translation/build.sh > "$T.recipe"
 fi
-if [ ! -x "$HELPERS_DIR/mboard-local-rewriter" ]; then
+R="$HELPERS_DIR/mboard-local-rewriter"
+if needs_build "$R" tools/local-rewrite/build.sh; then
     echo "Building local rewrite helper (llama.cpp, Metal)..."
-    CMAKE="$CMAKE_BIN" tools/local-rewrite/build.sh "$PWD/$HELPERS_DIR/mboard-local-rewriter"
+    CMAKE="$CMAKE_BIN" tools/local-rewrite/build.sh "$PWD/$R"
+    stamp_of tools/local-rewrite/build.sh > "$R.recipe"
 fi
 mkdir -p "$APP/Contents/Helpers" "$APP/Contents/Resources/Licenses"
 cp "$HELPERS_DIR/mboard-local-translator" "$HELPERS_DIR/mboard-local-rewriter" "$APP/Contents/Helpers/"

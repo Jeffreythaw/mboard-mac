@@ -20,6 +20,7 @@
 		BB0000620000000000000062 /* PopupPlacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000620000000000000062 /* PopupPlacement.swift */; };
 		BB0000640000000000000064 /* LocalWritingAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000640000000000000064 /* LocalWritingAction.swift */; };
 		BB0000650000000000000065 /* WritingToolsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000650000000000000065 /* WritingToolsPanel.swift */; };
+		BB0000660000000000000066 /* PrivateFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000660000000000000066 /* PrivateFiles.swift */; };
 		BB0000630000000000000063 /* LocalEditCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000630000000000000063 /* LocalEditCheck.swift */; };
 		BB0000100000000000000010 /* MBoard.icns in Resources */ = {isa = PBXBuildFile; fileRef = AA0000100000000000000010 /* MBoard.icns */; };
 		BB0000110000000000000011 /* BurmeseWords.txt in Resources */ = {isa = PBXBuildFile; fileRef = AA0000110000000000000011 /* BurmeseWords.txt */; };
@@ -73,6 +74,7 @@
 		AA0000620000000000000062 /* PopupPlacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopupPlacement.swift; sourceTree = "<group>"; };
 		AA0000640000000000000064 /* LocalWritingAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalWritingAction.swift; sourceTree = "<group>"; };
 		AA0000650000000000000065 /* WritingToolsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WritingToolsPanel.swift; sourceTree = "<group>"; };
+		AA0000660000000000000066 /* PrivateFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivateFiles.swift; sourceTree = "<group>"; };
 		AA0000630000000000000063 /* LocalEditCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalEditCheck.swift; sourceTree = "<group>"; };
 		AA0000100000000000000010 /* MBoard.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = MBoard.icns; sourceTree = "<group>"; };
 		AA0000110000000000000011 /* BurmeseWords.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = BurmeseWords.txt; sourceTree = "<group>"; };
@@ -183,6 +185,7 @@
 				AA0000380000000000000038 /* ArithmeticSuggestion.swift */,
 				AA0000620000000000000062 /* PopupPlacement.swift */,
 				AA0000630000000000000063 /* LocalEditCheck.swift */,
+				AA0000660000000000000066 /* PrivateFiles.swift */,
 				AA0000640000000000000064 /* LocalWritingAction.swift */,
 				AA0000270000000000000027 /* RewriteMasking.swift */,
 				AA0000320000000000000032 /* RewriteSecretGuard.swift */,
@@ -318,6 +321,7 @@
 				BB0000380000000000000038 /* ArithmeticSuggestion.swift in Sources */,
 				BB0000620000000000000062 /* PopupPlacement.swift in Sources */,
 				BB0000630000000000000063 /* LocalEditCheck.swift in Sources */,
+				BB0000660000000000000066 /* PrivateFiles.swift in Sources */,
 				BB0000650000000000000065 /* WritingToolsPanel.swift in Sources */,
 				BB0000640000000000000064 /* LocalWritingAction.swift in Sources */,
 				BB0000340000000000000034 /* AccentRole.swift in Sources */,
@@ -399,7 +403,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 29;
+				CURRENT_PROJECT_VERSION = 30;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -408,7 +412,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.7.2;
+				MARKETING_VERSION = 0.7.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jeffreythaw.inputmethod.MBoard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -422,7 +426,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 29;
+				CURRENT_PROJECT_VERSION = 30;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -431,7 +435,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.7.2;
+				MARKETING_VERSION = 0.7.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jeffreythaw.inputmethod.MBoard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;

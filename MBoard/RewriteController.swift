@@ -115,8 +115,8 @@ final class RewriteController {
                 phase = .awaitingAppConfirm(snapshot: snap)
                 let name = RewriteAppNaming.shortAppName(bundleID)
                 let label = cfg.isBrowser(bundleID: bundleID)
-                    ? "Allow AI Rewrite in \(name) this session?"
-                    : "Allow AI Rewrite in \(name)?"
+                    ? "Allow AI Writing in \(name) this session?"
+                    : "Allow AI Writing in \(name)?"
                 present([.rewriteConfirm(label, actionID: "confirm-app")], caret)
                 return
             }

@@ -10,7 +10,7 @@ MBoard for macOS is MIT licensed (see [LICENSE](LICENSE)). It includes or downlo
 | ICU Burmese word-break dictionary | Burmese word list | Unicode / ICU license | [MBoard/Resources/BurmeseWords-LICENSE.txt](MBoard/Resources/BurmeseWords-LICENSE.txt) |
 | [myWord](https://github.com/ye-kyaw-thu/myWord) by Ye Kyaw Thu | Burmese word frequencies | MIT | [MBoard/Resources/BurmeseWordFreq-LICENSE.txt](MBoard/Resources/BurmeseWordFreq-LICENSE.txt) |
 | Masterpiece Yay Chan Zin font | Suggestion bar font | See the font's own terms; no licence file is included in this repository yet | `MBoard/Resources/MasterpieceYayChanZin.ttf` |
-| [SentencePiece](https://github.com/google/sentencepiece) v0.2.0 (tarball SHA-256 pinned) | Tokenizer in `mboard-local-translator` | Apache 2.0 | [tools/local-translation/sentencepiece-LICENSE.txt](tools/local-translation/sentencepiece-LICENSE.txt) |
+| [SentencePiece](https://github.com/google/sentencepiece) v0.2.1 (tarball SHA-256 pinned) | Tokenizer in `mboard-local-translator` | Apache 2.0 | [tools/local-translation/sentencepiece-LICENSE.txt](tools/local-translation/sentencepiece-LICENSE.txt) |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) v1.1.1 (tarball SHA-256 pinned) | `mboard-local-rewriter` | MIT, © The ggml authors | [tools/local-rewrite/llama.cpp-LICENSE.txt](tools/local-rewrite/llama.cpp-LICENSE.txt) |
 | [nlohmann/json](https://github.com/nlohmann/json) (vendored by llama.cpp) | JSON handling in `mboard-local-rewriter` | MIT | [tools/local-rewrite/nlohmann-json-LICENSE.txt](tools/local-rewrite/nlohmann-json-LICENSE.txt) |
 

@@ -1,6 +1,6 @@
 # MBoard for macOS privacy
 
-MBoard is an input method. It sees what you type in the apps where you use it. This page describes what MBoard keeps, what leaves the Mac, and how to remove it. It covers MBoard 0.7.2.
+MBoard is an input method. It sees what you type in the apps where you use it. This page describes what MBoard keeps, what leaves the Mac, and how to remove it. It covers MBoard 0.7.3.
 
 MBoard has no account, analytics or server of its own.
 
@@ -11,6 +11,8 @@ Burmese composition, dictionary suggestions, English completions (macOS `NSSpell
 To rank suggestions, MBoard keeps the words you pick and type, and pairs of consecutive words:
 - `~/Library/Application Support/MBoard/learned-words.json`
 - `~/Library/Application Support/MBoard/learned-bigrams.json`
+
+Since 0.7.3 these files, and the whole `MBoard` folder, are readable only by your macOS user (files 0600, folder 0700). Files written by older versions are fixed when MBoard starts.
 
 Session-only Myanmar trigram counts are discarded when MBoard quits. Engineering dictionary entries and text shortcuts are stored in MBoard's macOS preferences. Do not put secrets in them.
 

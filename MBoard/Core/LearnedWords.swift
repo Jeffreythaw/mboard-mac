@@ -150,7 +150,7 @@ final class LearnedWordStore: @unchecked Sendable {
     }
 
     private func save(_ words: LearnedWords, to url: URL) throws {
-        try JSONEncoder().encode(words).write(to: url, options: .atomic)
+        try PrivateFiles.write(JSONEncoder().encode(words), to: url)
         defaults.removeObject(forKey: legacyKey)
     }
 
