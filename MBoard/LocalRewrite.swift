@@ -214,6 +214,6 @@ enum LocalRewrite {
     revision a06e946). Ollama is used only if you already run it.
 
     English ↔ Myanmar translation uses MyanmarTranslator-210M-Pro (Apache 2.0), \
-    SentencePiece v0.2.0 (Apache 2.0) and code from the original MBoard core (MIT).
+    SentencePiece v0.2.1 (Apache 2.0) and code from the original MBoard core (MIT).
     """
 }

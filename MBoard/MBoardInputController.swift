@@ -915,7 +915,7 @@ final class MBoardInputController: IMKInputController {
 
         let hotkeyGlyph = RewriteStore.shared.rewriteBinding().menuGlyph
         let rewriteItem = NSMenuItem(
-            title: "AI Rewrite… (\(hotkeyGlyph))",
+            title: "AI Writing… (\(hotkeyGlyph))",
             action: #selector(invokeAIRewriteMenu(_:)),
             keyEquivalent: ""
         )
@@ -1649,12 +1649,25 @@ final class MBoardInputController: IMKInputController {
             let mouse = NSEvent.mouseLocation
             rect = NSRect(x: mouse.x, y: mouse.y, width: 0, height: 20)
         }
+        // Standard Cocoa text views (TextEdit, NSTextView apps) answer the caret query with the
+        // line's top edge as the origin, one line too high. The line-height rectangle at index 0
+        // (the insertion point, or the start of the marked text) is right in every host tested, so
+        // it corrects that answer. At 12 pt the error hid inside the gap; at 30–48 pt the bar
+        // covered the line.
+        var lineRect = NSRect.zero
+        _ = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &lineRect)
+        let line: NSRect? = usable(lineRect) ? lineRect : nil
+        if usable(rect) {
+            rect = PopupPlacement.correctTopOrigin(caret: rect, line: line)
+            rect = PopupPlacement.expandToLine(caret: rect, line: line)
+        }
         // Anchor to the composition too: Chromium hosts answer the caret query one keystroke
         // late, so after a wrap it points at the previous line and the bar covered the line
         // being typed. Excel likewise reports the editing row for the marked range.
         let marked = client.markedRange()
         if marked.location != NSNotFound && marked.length > 0 {
-            let region = client.firstRect(forCharacterRange: marked, actualRange: nil)
+            let region = PopupPlacement.correctTopOrigin(
+                caret: client.firstRect(forCharacterRange: marked, actualRange: nil), line: line)
             if usable(region) { rect = PopupPlacement.anchor(caret: rect, composition: region) }
         }
         if (client.bundleIdentifier() ?? hostID).lowercased() == "com.microsoft.excel",

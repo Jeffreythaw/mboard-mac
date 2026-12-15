@@ -21,6 +21,36 @@ enum PopupPlacement {
         return anchored
     }
 
+    /// Cocoa text views report the caret rectangle with the line's *top* edge as its origin, so the
+    /// rectangle sits exactly one line above the text. When the host's line-height rectangle (which
+    /// is right) lies directly below the caret answer with the same height, use its vertical
+    /// position. Any other relation leaves the caret answer alone.
+    static func correctTopOrigin(caret: CGRect, line: CGRect?) -> CGRect {
+        guard let line, line.height >= 4, caret.height >= 4,
+              abs(caret.minY - line.maxY) <= 1.5,
+              abs(caret.height - line.height) <= max(2, 0.1 * line.height) else { return caret }
+        var fixed = caret
+        fixed.origin.y = line.minY
+        fixed.size.height = line.height
+        return fixed
+    }
+
+    /// Grows the caret rectangle to the full height of its line. With a large font (30–48 pt in
+    /// TextEdit) the caret query can describe only the small composition run, so the bar was
+    /// placed inside the tall line. `line` is the host's line-height rectangle or the rectangle of
+    /// the character before the caret; it is used only when it is on the same line (overlaps the
+    /// caret vertically), so a stale or far-away answer never moves the bar.
+    static func expandToLine(caret: CGRect, line: CGRect?) -> CGRect {
+        guard let line, line.height >= 4, line.height <= 400,
+              line.minY.isFinite, line.maxY.isFinite,
+              line.minY < caret.maxY, line.maxY > caret.minY,
+              line.height > caret.height else { return caret }
+        var grown = caret
+        grown.origin.y = min(caret.minY, line.minY)
+        grown.size.height = max(caret.maxY, line.maxY) - grown.origin.y
+        return grown
+    }
+
     /// Below the caret line when it fits, otherwise above it. Only x is clamped freely; y is
     /// clamped only when neither side fits, so the bar never sits on top of the caret line.
     static func origin(size: CGSize, caret: CGRect, visible: CGRect,

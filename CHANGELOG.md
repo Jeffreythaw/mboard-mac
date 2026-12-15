@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.7.3 (30) · 15 Dec 2026
+
+- **Suggestion bar no longer covers large text.** TextEdit and other standard Mac text views give MBoard the caret position one line too high (they use the top of the line as its origin). At 12 pt the error hid inside the gap under the line, but at 30 pt and larger the bar sat on top of the words being typed. MBoard now checks that position against the line-height rectangle the app also reports and corrects it, so the bar sits fully below the line at any font size. The correction applies only when the caret position is exactly one line above that rectangle, so hosts that report the right position (checked with a WebKit text box) are not moved.
+- **Typing data is private to your Mac user.** `learned-words.json` and `learned-bigrams.json` were readable by other users on the same Mac (mode 0644). They are now written owner-only (0600), and at launch MBoard sets the `~/Library/Application Support/MBoard` folder to 0700 and any older file in it to 0600. API keys and settings were already 0600.
+- **SentencePiece 0.2.1** in the local translator (was 0.2.0). 0.2.1 fixes a heap overflow when a model contains an invalid normalization rule. MBoard already checks the model's SHA-256, so this is defence in depth. Translations are unchanged on the test sentences. Builds now rebuild a cached helper when its pinned version changes.
+- **Menu says "AI Writing…"** instead of "AI Rewrite · Local…" (⌃⌥R), matching the panel. "Reset Rewrite App Permissions" is now "Reset AI Writing App Permissions", and the first-use question says "Allow AI Writing in …?".
+
 ## 0.7.2 (29) · 15 Dec 2026
 
 - **AI Writing panel, like the iOS keyboards.** The AI Rewrite hotkey (⌃⌥R) on selected text now opens a small panel near the caret with four tabs: **Improve** (Check Grammar, Quick Improvement, Elevate, Expand, More Clarity, More Concise), **Translate** (Auto, To English, To Myanmar, using the 424 MB local translator), **Adjust Tone** (Professional, Friendly, Casual, Polite, Confident) and **Reply** (Positive, Neutral, Decline: a short reply to the selected or copied message). ←/→ switch tabs, 1–6 or ↑/↓ + Return choose, Esc closes; clicks work too. The result preview works as before (Tab inserts, Esc cancels, "· Qwen" / "· Ollama" tag) and has a "← More options" row to try another option on the same text.

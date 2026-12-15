@@ -30,7 +30,7 @@ def is_allowed(rel: pathlib.Path, line_no: int, line: str) -> bool:
     s = rel.as_posix()
     if s == "LICENSE" and line_no == 3 and "original MBoard core by Ei Maung, https://github.com/eimg/mboard" in line:
         return True
-    if s == "README.md" and line_no == 15 and "Original MBoard Core" in line and "https://github.com/eimg/mboard" in line:
+    if s == "README.md" and line.startswith("- **Original MBoard Core**") and "Original MBoard Core" in line and "https://github.com/eimg/mboard" in line:
         return True
     if s == "HANDOFF.md" and line_no == 8 and "https://github.com/eimg/mboard.git" in line:
         return True

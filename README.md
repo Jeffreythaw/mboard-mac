@@ -2,12 +2,14 @@
 
 <img src="docs/images/mboard-icon.png" alt="MBoard icon" width="80" height="80">
 
-A native macOS Burmese (Myanmar Unicode) & English Input Method (`InputMethodKit`) using the **Pyidaungsu MM** layout on US QWERTY, with live word suggestions, next-word predictions, optional AI completions, and a menu bar status indicator.
+A native macOS Burmese (Myanmar Unicode) and English input method (`InputMethodKit`). It uses the **Pyidaungsu MM** layout on a US QWERTY keyboard and offers live word suggestions and next-word predictions. Two offline tools need no API key:
+- **Local Translate** (English ↔ Myanmar, ⌃⌥L) uses a 424 MB model.
+- The **AI Writing panel** (⌃⌥R: Improve, Translate, Adjust Tone, Reply) runs Qwen 4B through a bundled llama.cpp helper, or a running Ollama.
 
 <p>
-  <a href="docs/images/01-burmese-popup.png"><img src="docs/images/01-burmese-popup.png" width="32%" alt="MBoard macOS Burmese candidate popup with Masterpiece Yay Chan Zin font"></a> <a href="docs/images/02-english-popup.png"><img src="docs/images/02-english-popup.png" width="32%" alt="MBoard macOS English smart suggestions"></a> <a href="docs/images/03-menubar-modes.png"><img src="docs/images/03-menubar-modes.png" width="32%" alt="MBoard macOS animated menu bar icon and mode switcher"></a>
+  <a href="docs/images/01-burmese-suggestions.png"><img src="docs/images/01-burmese-suggestions.png" width="32%" alt="Burmese suggestion bar in TextEdit"></a> <a href="docs/images/02-english-suggestions.png"><img src="docs/images/02-english-suggestions.png" width="32%" alt="English suggestion bar in TextEdit"></a> <a href="docs/images/03-menu.png"><img src="docs/images/03-menu.png" width="32%" alt="MBoard menu with version and Local Models"></a>
   <br>
-  <a href="docs/images/04-ai-rewrite.png"><img src="docs/images/04-ai-rewrite.png" width="32%" alt="MBoard macOS AI Rewrite 3 tones in one shot"></a> <a href="docs/images/05-privacy-guard.png"><img src="docs/images/05-privacy-guard.png" width="32%" alt="MBoard macOS Privacy Masking and Secret Guard"></a> <a href="docs/images/06-personal-learning-multikey.png"><img src="docs/images/06-personal-learning-multikey.png" width="32%" alt="MBoard macOS Offline Personal Learning and 3-Key Gemini Auto-Rotation"></a>
+  <a href="docs/images/04-ai-writing-improve.png"><img src="docs/images/04-ai-writing-improve.png" width="32%" alt="AI Writing panel, Improve tab"></a> <a href="docs/images/05-ai-writing-result.png"><img src="docs/images/05-ai-writing-result.png" width="32%" alt="AI Writing result preview"></a> <a href="docs/images/06-local-translate.png"><img src="docs/images/06-local-translate.png" width="32%" alt="Local Translate preview"></a>
 </p>
 
 ## Credits & Attribution
@@ -16,72 +18,132 @@ A native macOS Burmese (Myanmar Unicode) & English Input Method (`InputMethodKit
 - **Burmese Word List**: Derived from the ICU Burmese word-break dictionary (see `MBoard/Resources/BurmeseWords-LICENSE.txt`).
 - **Burmese Word Frequencies**: `MBoard/Resources/BurmeseWordFreq.txt` derived from [myWord](https://github.com/ye-kyaw-thu/myWord) by Ye Kyaw Thu (MIT; see `BurmeseWordFreq-LICENSE.txt`).
 - **Candidate Popup Font**: Masterpiece Yay Chan Zin (`MBoard/Resources/MasterpieceYayChanZin.ttf`).
+- Translation and writing models, llama.cpp, SentencePiece and other components: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Install
+
+1. Download the latest **MBoard-vX.Y.Z.zip** (or `.pkg`) from [Releases](https://github.com/Jeffreythaw/mboard-mac/releases/latest).
+2. **Zip:** open it in Finder (or `ditto -x -k MBoard-vX.Y.Z.zip .`). Do not use the `unzip` command: it breaks the app's code signature.
+3. **Pkg:** builds are ad-hoc signed and not notarized, so Gatekeeper blocks a normal double-click. Right-click the file → **Open** the first time.
+4. Enable **MBoard** in **System Settings → Keyboard → Input Sources → Edit…** if it is not already active.
+
+The first line of the MBoard menu shows the installed version, e.g. **MBoard 0.7.3 (30)**. Settings → Diagnostics shows it too. MBoard checks the latest GitHub release 15 seconds after launch and then once a day. You can turn this off with **Automatic Update Checks**. An update installs only when its `.sha256` checksum matches. If the new version fails to launch, the previous one is restored.
+
+Requirements: macOS 14 or later. Local Translate runs on Apple silicon and Intel Macs. The bundled AI Writing engine (Qwen 4B) needs Apple silicon; Intel Macs can use Ollama instead.
 
 ## Features
 
-- **Pyidaungsu MM Layout** on US QWERTY with full Myanmar Unicode reordering and stacking (`BurmeseComposition`).
-- **Dual Language Mode (`MM` / `EN`)**: Toggle instantly between Burmese and English with **`Shift + Space`** (`⇧Space`) or from the menu bar.
-- **Smart Suggestions**:
-  - Burmese conversational phrases, learned words, bigrams, and 41k-word dictionary ranking (ICU list with reviewed spelling corrections).
-  - English completions via macOS `NSSpellChecker`, typo/contraction fixes, built-in everyday & engineering vocabulary, and next-word phrase continuations.
-  - **Arithmetic** (offline): type `12+7=` or `၁၂+၇=` then pick the answer to replace the expression, or the full equation to append the result.
-  - Candidate navigation: `Tab` accepts first/highlighted suggestion, `↑` / `↓` + `Enter` selects, `Esc` dismisses.
-- **Optional AI Smart Suggestions (`✦`)**: Supports Gemini (`x-goog-api-key` header, plus optional `apiKeys` array for 3-key automatic quota rotation on HTTP `429` / `RESOURCE_EXHAUSTED`) or OpenAI-compatible endpoints via `~/Library/Application Support/MBoard/ai-config.json` (with privacy guard skipping digits, `@`, and URLs). Keep your API keys only in that local file (mode `0600`); never commit them.
-- **AI Rewrite (MVP-0)**: Configurable hotkey (default **`⌃⌥R`**) or **AI Rewrite…** menu → one API call returns Friendly / Professional / Brief candidates in the popup. Tone hints share the colourful keyboard **AccentPalette** (Friendly / Professional / Brief = row colours; ✦ = top row; error / confirm use system red / orange; selected rows keep a 6pt accent pill). **Works in all apps** by default (`allowedBundleIDs` empty = allow-all). Restrict via optional non-empty `allowedBundleIDs`, or hard-block hosts with `deniedBundleIDs` (shipped defaults cover Keychain Access, Passwords, and major password managers; deny always wins). Optional `customMaskTerms` in `~/Library/Application Support/MBoard/rewrite-config.json` (default `[]`) masks listed whole words/phrases to reversible `{C#}` (case-insensitive, Unicode boundaries, longest first; Myanmar OK) alongside digit/time `{N#}`/`{T#}`. Safety: refuses when **Secure Input** is on (no draft read/send); masks digits & times (+ custom terms); blocks `@` / URLs / paths; refuses Luhn card runs, common API-key prefixes, and password/OTP/PIN near secret tokens (error row, never a modal); 500-scalar cap; browsers confirm every session; other apps confirm once (persisted; **Reset Rewrite App Permissions** clears); WhatsApp / Messages / Notes prefer Tier A replace; other hosts try Tier A then Tier B guided Copy → preview → Paste with clipboard restore. API key stays local — never git.
-- **Auto Grammar (opt-in, off by default, per app)**: Turn on **Auto Grammar (opt-in)** in the menu bar, then **Allow Auto Grammar in <app>** for each app you want. When you stop typing for about 2 seconds, MBoard sends **the sentence at the caret** (finished or not; digits, times and `customMaskTerms` masked; `@`/URL/path/secret-looking text and Secure Input fields skipped) to your configured AI provider. With **Fix Automatically** on (default) the corrected, polite version replaces your text right away and a notice shows **⌃⌥Z to undo**; with it off, one suggestion row appears and **Tab** applies it. A replacement only happens if the sentence is still unchanged in the app with the caret at its end. Unfinished text is not completed and gets no added full stop. Nothing else in the document, the clipboard, or the app name is sent. Romanized Burmese is left alone. **Privacy:** this sends what you type in allowed apps automatically, each time you pause. On a free/unpaid Gemini API key, Google's terms allow it to use submitted text to improve its products and human reviewers may read it; a key on a billing-enabled Google Cloud project is not used that way. Check Google's current Gemini API terms before allowing apps with confidential text.
-- **Optional AI Personal Learning (opt-in, off by default)**: When enabled from the menu bar, MBoard may periodically send privacy-filtered frequent words to your configured AI provider to distill offline personal phrases. Letter-only names can still be included by design; disable the toggle or use **Clear Learned Words** to stop.
-- **Menu Bar Status Indicator**: Colourful animated typing keyboard icon (MM = Myanmar-flag colours, EN = blue/cyan/violet; classic monochrome via the **Colorful Keyboard Icon** toggle), dimmed when macOS is on another input source. Animation is pulse-driven (rate-limited ~14 Hz) and stops after ~10s idle for battery; Reduce Motion / animation toggle freeze on frame 0. MM vs EN also differ by space-bar shape (three dots vs one). While **AI Rewrite** is in flight a ✦ badge overlays the keyboard (AccentPalette AI / error tones; static under Reduce Motion or with animation off; still drawn under Differentiate Without Colour; hidden when MBoard is inactive). Slow **AI Smart Suggestions** (>300ms after debounce) reuse the same ✦ without overriding Rewrite.
+### Typing
+- **Pyidaungsu MM layout** on US QWERTY, with full Myanmar Unicode reordering and stacking (`BurmeseComposition`).
+- **MM / EN modes**: switch with **⇧Space** or from the menu bar.
+- **Suggestions**:
+  - Burmese: conversational phrases, learned words and bigrams, and a 41k-word dictionary ranking (the ICU list with reviewed spelling corrections).
+  - English: completions from macOS `NSSpellChecker`, typo and contraction fixes, built-in everyday and engineering vocabulary, and next-word continuations.
+- **Arithmetic** (offline): type `12+7=` or `၁၂+၇=`. Pick the answer to replace the expression, or the full equation to append the result.
+- **Suggestion bar**: a compact horizontal bar (or vertical, in Settings → Appearance). It stays below the line you are typing and moves above it only when there is no room.
 
-## Local upgrade 0.6.1 (build 16)
+### Local Translate (offline)
+Select text (or place the caret in a line) and press **⌃⌥L**. Myanmar or mixed text becomes English; English becomes Myanmar.
+- The model is MyanmarTranslator-210M-Pro, 424 MB, downloaded from **MBoard → Local Models** and checked by SHA-256 before use.
+- It runs in a bundled universal helper process.
+- Names, numbers and codes are checked, and a result that changes them is not offered.
+- **Tab** inserts the preview and **Esc** cancels it.
 
-Open **MBoard Settings…** from the keyboard status icon. Existing Shift+Space switching and the Rewrite command remain available. Additional writing hotkeys, Myanmar spelling suggestions, temporary English, app styles and the engineering dictionary start off. To try them, use the following settings.
+### AI Writing panel (offline)
+Select text and press **⌃⌥R**. A panel appears near the caret:
 
-| Page | Behaviour |
+| Tab | Options |
 |---|---|
-| Typing | Turn on Myanmar suggestions for common spelling slips and duplicate marks. Pick a correction, then immediately press Backspace to undo. In Myanmar mode, Option+Shift+Space starts one English term. Space or Return ends it. |
-| Dictionary | Enable engineering terms. Try `chw` and pick CHWP, CHWS or CHWR. Edit or remove entries directly. |
-| Text Shortcuts | Use one `trigger=expansion` per line. Type at least two English letters and select the expansion. No automatic expansion. |
-| Writing | Enable Control+Option with T for translation, P for professional English, W for WhatsApp, E for English email or S to shorten. Host Probe moves to Control+Option+H. Existing custom Rewrite bindings take priority. |
-| AI Provider | Choose the provider, model and key. Switching destination requires a new key. A new key replaces the previous key pool. Leave it blank to keep the existing pool on the same endpoint. |
-| Privacy | List bundle IDs for private typing and for spelling exclusions. Terminals default to private typing and VS Code skips English autocorrect. AI Personal Learning remains optional. |
-| Appearance | Choose Horizontal (default) or Vertical, Compact or Regular, Auto / Above / Below and System / Light / Dark. Toggle hints, smart positioning, fade and the same engineering dictionary as on the Dictionary page. |
-| Diagnostics | Inspect version, last input app and local dictionary counts. Manage update checks. |
+| Improve | Check Grammar, Quick Improvement, Elevate, Expand, More Clarity, More Concise |
+| Translate | Auto (English ↔ Myanmar), To English, To Myanmar (uses the Local Translate model) |
+| Adjust Tone | Professional, Friendly, Casual, Polite, Confident |
+| Reply | Positive, Neutral, Decline: a short reply to the selected message |
 
-The compact horizontal bar is 36 pt high. Three suggestions fit at a time. Use ↑ or ↓ to reach all five, Tab to accept, or Esc to dismiss. Enter works normally unless you deliberately select an item with the arrows. Rewrite and Grammar stay vertical. Ordinary prefix suggestions start at two characters (two Unicode scalars for Myanmar). Next-word predictions still work after Space.
+**Panel keys:** ←/→ switch tabs, **1–6** or ↑/↓ + Return choose, **Esc** closes. Clicks work too.
 
-Auto prefers below the typing line with 12 pt clearance. Above and Below fall back to the other side when space runs out. Smart positioning reduces sideways movement and reserves extra room for the Excel editing range when Excel reports it. If the app supplies no usable caret location, MBoard falls back to the mouse position. Excel handles detected formulas starting with `=`.
+**Result preview:** **Tab** inserts the result, **Esc** cancels, and **←** goes back to the panel to try another option. The tag shows the engine, e.g. "Polite · Qwen".
 
-When app styles are enabled, Rewrite selects chat for WhatsApp, English email for Thunderbird, Outlook and Mail, and professional English for Word. Excel prioritises engineering terms. Explicit AI commands use the existing masking, app permissions and preview. Translation uses English for Myanmar or mixed drafts and Myanmar for English drafts. If a response fails the existing placeholder or key-term checks, the keyboard may decline to show it. Check the translation before insertion.
+**Engines** (in order; nothing is sent to a cloud service):
+1. **Qwen 4B**: Qwen3-4B-Instruct-2507, Q4_K_M, 2.5 GB, Apple silicon only. Download it from the panel or from MBoard → Local Models. It is verified by SHA-256 and run by the bundled `mboard-local-rewriter` helper (llama.cpp) in a separate process, with a 120 s limit.
+2. **Ollama**: used only if it is already running on `127.0.0.1:11434` with `qwen3:4b-instruct-2507-q4_K_M`.
 
-Local dictionary and shortcut entries use macOS preferences. Do not store secrets in them. Session-only Myanmar trigram counts are discarded at exit. The dictionary now considers the full prefix range, keeping only the highest ranked matches. The word list does not supply corpus frequencies.
+**Checks:**
+- Every option blocks a result that changes a number, amount, time, reference code or weekday.
+- Check Grammar also blocks changed qualifiers (not, may, only…) and large length changes.
+- Quick Improvement, More Clarity and More Concise list any word the writer never used ("⚠ Check: added …").
+- Elevate, Expand and the tones may add wording; a changed negation is flagged.
+- Replies may not invent numbers, times or days. Missing details appear as `[ ]` for you to fill in.
 
-For an isolated offline settings check on macOS, run `zsh scripts/check-settings.zsh` from this repository. This builds a separate test process with a temporary home directory.
+**Language:** Improve, Adjust Tone and Reply work on English text. For Myanmar text, use Translate.
 
-## Build & Install
+**Local Grammar Check…** in the menu runs Check Grammar directly.
+
+### Optional cloud AI (off until you add a key)
+These features send text to a provider **only after you enter an API key** in Settings → AI Provider (Gemini, or an OpenAI-compatible endpoint). The key is stored in `~/Library/Application Support/MBoard/ai-config.json` (mode `0600`).
+- **AI Smart Suggestions (✦)**: sends the current word prefix and the previous word to get completions. Text containing digits, `@`, `:`, `/` or `\` is never sent. Several Gemini keys can be listed in `apiKeys`; MBoard rotates to the next one on HTTP 429 / `RESOURCE_EXHAUSTED`.
+- **Writing commands** (Settings → Writing, off by default): ⌃⌥T translate, ⌃⌥P professional English, ⌃⌥W WhatsApp, ⌃⌥E English email, ⌃⌥S shorten.
+  - Before sending, digits, times and custom terms are masked.
+  - Text is refused when it contains `@`, URLs, file paths, card numbers or secret-looking tokens, or when Secure Input is on.
+  - Browsers ask for confirmation every session; other apps ask once.
+- **Auto Grammar (opt-in, per app)**: after about 2 s without typing, MBoard sends the sentence at the caret (masked as above) for correction. **⌃⌥Z** undoes a fix.
+  - On a free Gemini key, Google may use submitted text to improve its products. Check the provider's terms before allowing apps with confidential text.
+- **AI Personal Learning (opt-in)**: periodically sends privacy-filtered frequent words to distil offline personal phrases.
+
+### Settings (MBoard → MBoard Settings…)
+
+| Page | What it controls |
+|---|---|
+| Typing | Myanmar spelling-slip suggestions (Backspace right after a pick undoes it). In MM mode, **⌥⇧Space** types one English term; Space or Return ends it. |
+| Dictionary | Engineering terms (e.g. `chw` → CHWP, CHWS, CHWR); edit or remove entries. |
+| Text Shortcuts | One `trigger=expansion` per line; shown as a suggestion after two letters, never expanded automatically. |
+| Writing | The cloud writing commands above. Host Probe uses ⌃⌥H when they are on. |
+| AI Provider | Provider, model and key for the optional cloud features. |
+| Privacy | Bundle IDs for private typing (no suggestions or learning; terminals by default) and spelling exclusions. |
+| Appearance | Horizontal / vertical bar, size, position (Auto / Above / Below), theme, hints. |
+| Diagnostics | Version, last input app, dictionary counts, update checks. |
+
+### Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| ⇧Space | Switch MM / EN |
+| ⌥⇧Space | One English term while in MM mode (Settings → Typing) |
+| Tab / ↑ ↓ + Return / Esc | Accept / choose / dismiss a suggestion |
+| ⌃⌥R | AI Writing panel (the shortcut can be changed in `rewrite-config.json`) |
+| ⌃⌥L | Local Translate |
+| ⌃⌥Z | Undo an Auto Grammar fix |
+| ⌃⌥T / P / W / E / S | Cloud writing commands (only when enabled) |
+
+### Menu bar icon
+The animated keyboard icon uses Myanmar-flag colours in MM mode and blue / cyan / violet in EN mode. A monochrome version is available via **Colorful Keyboard Icon**. The icon is dimmed when another input source is active. Animation stops after about 10 s idle and follows Reduce Motion. A ✦ badge shows while an AI request is running.
+
+## Privacy
+
+- **Stays on this Mac:** typing, suggestions, learned words, Local Translate and the AI Writing panel.
+- **Uses the network only for:**
+  - the update check to GitHub (can be turned off);
+  - model downloads from Hugging Face, which start only when you choose Download;
+  - the optional cloud AI features, and only after you add an API key.
+- **Never reads drafts when:** Secure Input is on (password fields), or the app is a password manager / Keychain on the built-in deny list.
+
+See [PRIVACY.md](PRIVACY.md) for the details and file locations, and [SECURITY.md](SECURITY.md) to report a vulnerability.
+
+## Build from source
 
 ```zsh
 ./run_tests.sh
 zsh ./install.sh && killall TextInputMenuAgent 2>/dev/null || true
 ```
 
-`install.sh` builds Release, copies into `~/Library/Input Methods/`, opens the app once, polls until TIS sees the Burmese mode (≤~10s), then runs the compiled `build/mboard-register` helper (`TISRegister` + one-time Enable of parent / `.Burmese` / `.English` if needed + `TISSelect` Burmese).
+`install.sh` builds Release and builds the bundled helpers once (`scripts/bundle-helpers.sh`; cmake is installed into `build/cmake-venv` if missing). It then:
+- copies the app into `~/Library/Input Methods/`,
+- registers and selects the Burmese input source,
+- prints `Installed MBoard X.Y.Z (N)`.
 
-### `.pkg` installer
+`zsh ./release.sh vX.Y.Z` builds, signs (ad-hoc), creates the `.zip`, `.sha256` and `.pkg`, and publishes the GitHub release. Tags with a hyphen (e.g. `v0.8.0-rc.1`) publish as prereleases, which the updater ignores.
 
-```zsh
-# After a Release build of MBoard.app:
-zsh ./scripts/build-pkg.sh v0.6.0
-# → build/MBoard-v0.6.0.pkg  (embeds build/mboard-register; postinstall logs to /tmp/mboard-install.log)
-```
-
-**Signing caveat:** release scripts ad-hoc sign with `codesign --sign -`; the `.pkg` is **not** notarized. On another Mac, Gatekeeper will block a normal double-click — right-click → **Open** the first time. Shipping to end users needs an Apple Developer ID, `productsign`, and `notarytool`.
-
-**Prerelease tags:** tags that contain a hyphen (e.g. `v0.3.0-rc.1`) publish as GitHub **prereleases**, so in-app UpdateChecker (`/releases/latest`) keeps pointing at final releases only.
-
-Install does **not** force `ModeNameVisible` off. Use the menu bar item → **Show System Input Source Name** if you want the system Input menu label visible or hidden.
-
-Then enable **MBoard** in **System Settings → Keyboard → Input Sources → Edit…** (or select it from the menu bar) if it is not already active.
+For an isolated offline settings check, run `zsh scripts/check-settings.zsh`.
 
 ## License
 
-MIT License — see [LICENSE](LICENSE).
+MIT License — see [LICENSE](LICENSE). Third-party components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

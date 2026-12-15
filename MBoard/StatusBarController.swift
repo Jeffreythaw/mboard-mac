@@ -530,7 +530,7 @@ final class StatusBarController: NSObject {
 
         let hotkeyGlyph = RewriteStore.shared.rewriteBinding().menuGlyph
         let rewriteItem = NSMenuItem(
-            title: "AI Rewrite · Local… (\(hotkeyGlyph))",
+            title: "AI Writing… (\(hotkeyGlyph))",
             action: #selector(handleRewrite),
             keyEquivalent: ""
         )
@@ -589,7 +589,7 @@ final class StatusBarController: NSObject {
         m.addItem(model)
 
         let resetRewriteItem = NSMenuItem(
-            title: "Reset Rewrite App Permissions",
+            title: "Reset AI Writing App Permissions",
             action: #selector(handleResetRewritePermissions),
             keyEquivalent: ""
         )

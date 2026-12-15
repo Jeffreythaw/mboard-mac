@@ -713,7 +713,7 @@ final class SmartSuggester {
         let url = bigramURL
         Task.detached(priority: .utility) {
             if let data = try? JSONEncoder().encode(snapshot) {
-                try? data.write(to: url, options: .atomic)
+                try? PrivateFiles.write(data, to: url)
             }
         }
     }
