@@ -29,7 +29,7 @@ A native macOS Burmese (Myanmar Unicode) and English input method (`InputMethodK
 3. **Pkg:** builds are ad-hoc signed and not notarized, so Gatekeeper blocks a normal double-click. Right-click the file → **Open** the first time.
 4. Enable **MBoard** in **System Settings → Keyboard → Input Sources → Edit…** if it is not already active.
 
-The first line of the MBoard menu shows the installed version, e.g. **MBoard 0.7.3 (30)**. Settings → Diagnostics shows it too. MBoard checks the latest GitHub release 15 seconds after launch and then once a day. You can turn this off with **Automatic Update Checks**. An update installs only when its `.sha256` checksum matches. If the new version fails to launch, the previous one is restored.
+The first line of the MBoard menu shows the installed version, e.g. **MBoard 0.7.4 (31)**. Settings → Diagnostics shows it too. MBoard checks the latest GitHub release 15 seconds after launch and then once a day. You can turn this off with **Automatic Update Checks**. An update installs only when its `.sha256` checksum matches. If the new version fails to launch, the previous one is restored.
 
 Requirements: macOS 14 or later. Local Translate runs on Apple silicon and Intel Macs. The bundled AI Writing engine (Qwen 4B) needs Apple silicon; Intel Macs can use Ollama instead.
 
