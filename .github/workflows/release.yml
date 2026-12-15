@@ -1,9 +1,11 @@
 name: Release MBoard macOS
 
+# Releases are published from a Mac with `zsh ./release.sh vX.Y.Z`, which bundles
+# the Translate and Rewrite helpers. This workflow builds the app WITHOUT those
+# helpers, so it must never run on tag pushes: it would overwrite the release
+# assets with a build that is missing them (this happened to v0.7.2 and v0.7.3).
+# Manual runs only.
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       tag:
