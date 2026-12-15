@@ -30,6 +30,7 @@
 		BB0000240000000000000024 /* AIUserLearner.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000240000000000000024 /* AIUserLearner.swift */; };
 		BB0000250000000000000025 /* RewriteStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000250000000000000025 /* RewriteStore.swift */; };
 		BB0000260000000000000026 /* RewriteController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000260000000000000026 /* RewriteController.swift */; };
+		BB0000600000000000000060 /* LocalTranslation.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000600000000000000060 /* LocalTranslation.swift */; };
 		BB0000270000000000000027 /* RewriteMasking.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000270000000000000027 /* RewriteMasking.swift */; };
 		BB0000280000000000000028 /* RewriteConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000280000000000000028 /* RewriteConfig.swift */; };
 		BB0000370000000000000037 /* AIKeyPool.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000370000000000000037 /* AIKeyPool.swift */; };
@@ -78,6 +79,7 @@
 		AA0000240000000000000024 /* AIUserLearner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIUserLearner.swift; sourceTree = "<group>"; };
 		AA0000250000000000000025 /* RewriteStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewriteStore.swift; sourceTree = "<group>"; };
 		AA0000260000000000000026 /* RewriteController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewriteController.swift; sourceTree = "<group>"; };
+		AA0000600000000000000060 /* LocalTranslation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalTranslation.swift; sourceTree = "<group>"; };
 		AA0000270000000000000027 /* RewriteMasking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewriteMasking.swift; sourceTree = "<group>"; };
 		AA0000280000000000000028 /* RewriteConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewriteConfig.swift; sourceTree = "<group>"; };
 		AA0000370000000000000037 /* AIKeyPool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIKeyPool.swift; sourceTree = "<group>"; };
@@ -137,6 +139,7 @@
 				AA0000240000000000000024 /* AIUserLearner.swift */,
 				AA0000250000000000000025 /* RewriteStore.swift */,
 				AA0000260000000000000026 /* RewriteController.swift */,
+				AA0000600000000000000060 /* LocalTranslation.swift */,
 				AA0000410000000000000041 /* AutoGrammarController.swift */,
 				AA0000310000000000000031 /* HostProbe.swift */,
 				AA0000330000000000000033 /* AccentPalette.swift */,
@@ -288,6 +291,7 @@
 				BB0000240000000000000024 /* AIUserLearner.swift in Sources */,
 				BB0000250000000000000025 /* RewriteStore.swift in Sources */,
 				BB0000260000000000000026 /* RewriteController.swift in Sources */,
+				BB0000600000000000000060 /* LocalTranslation.swift in Sources */,
 				BB0000310000000000000031 /* HostProbe.swift in Sources */,
 				BB0000330000000000000033 /* AccentPalette.swift in Sources */,
 				BB0000050000000000000005 /* BurmeseComposition.swift in Sources */,
@@ -375,7 +379,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 19;
+				CURRENT_PROJECT_VERSION = 25;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -384,7 +388,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.6.1;
+				MARKETING_VERSION = 0.6.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jeffreythaw.inputmethod.MBoard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -398,7 +402,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 19;
+				CURRENT_PROJECT_VERSION = 25;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -407,7 +411,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.6.1;
+				MARKETING_VERSION = 0.6.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jeffreythaw.inputmethod.MBoard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;

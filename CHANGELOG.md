@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### Local 0.6.7
+
+- Send the main AI Rewrite command and its existing hotkey to the local Qwen model shared with Writing Helper. No API key or open helper app needed. Existing provider shortcuts and auto suggestions are unchanged.
+
+### Local 0.6.6
+
+- Remove API key entry from MBoard Settings and link to the optional Writing Helper. Keep existing saved keys and provider destinations unchanged.
+
+### Local 0.6.5
+
+- Add manual English Local Grammar Check via Qwen 4B and a full-text preview. No changes to translation, suggestions, or provider settings.
+
+### Local 0.6.4
+
+- Advance the visible app version; no translation or shortcut changes.
+
+### Local 0.6.3 (22)
+
+- Show the entire Local Translate result in a scrollable preview instead of clipping it at four lines. Existing Tab-to-replace still applies the full result.
+
+### Local 0.6.2 (21)
+
+- Register the Local Translate shortcut with macOS while MBoard is active so it does not rely on the editor passing Control–Option–L to the input controller.
+
+### Local 0.6.1 (20)
+
+- Add on-device English ↔ Myanmar translation with a downloadable model and preview. Existing provider settings are unchanged.
+
 ### Local 0.6.1 (19) · 14 Dec 2026
 
 - Fix the suggestion bar jumping between two places in Excel. Excel gives MBoard no usable caret position: it alternates an empty rectangle at the screen's corner with one far off screen, so the bar showed at the bottom-left corner on one key and at the mouse on the next. MBoard now ignores rectangles without a real line height and stays at one position.

@@ -26,6 +26,42 @@ final class StatusBarController: NSObject {
     var onClearLearned: (() -> Void)?
     var onRefreshAIProfile: (() -> Void)?
     var onRewrite: (() -> Void)?
+    var onLocalTranslate: ((Bool) -> Void)?
+    var onLocalGrammar: (() -> Void)?
+    private var downloadingLocalModel = false
+    private var localTranslateKey: EventHotKeyRef?
+    private var localTranslateHandler: EventHandlerRef?
+
+    private func setLocalTranslateHotkey(_ active: Bool) {
+        if !active {
+            if let ref = localTranslateKey { UnregisterEventHotKey(ref) }
+            localTranslateKey = nil
+            return
+        }
+        if localTranslateHandler == nil {
+            var kind = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            let result = InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+                guard let event else { return OSStatus(eventNotHandledErr) }
+                var id = EventHotKeyID()
+                let status = GetEventParameter(event, EventParamName(kEventParamDirectObject),
+                    EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+                guard status == noErr, id.signature == 0x4d424c54, id.id == 1 else { return OSStatus(eventNotHandledErr) }
+                // Carbon can reach this key even if the editor doesn't send modified keyDown to IMK.
+                DispatchQueue.main.async {
+                    let controller = StatusBarController.shared
+                    guard controller.isActiveInputSource, !InputPrivacy.blocked else { return }
+                    controller.onLocalTranslate?(true)
+                }
+                return noErr
+            }, 1, &kind, nil, &localTranslateHandler)
+            guard result == noErr else { return }
+        }
+        if localTranslateKey == nil {
+            _ = RegisterEventHotKey(UInt32(kVK_ANSI_L), UInt32(controlKey | optionKey),
+                 EventHotKeyID(signature: 0x4d424c54, id: 1), GetApplicationEventTarget(),
+                 UInt32(kEventHotKeyExclusive), &localTranslateKey)
+        }
+    }
 
     private var animationEnabled: Bool {
         if UserDefaults.standard.object(forKey: "mboardAnimationEnabled") == nil {
@@ -116,6 +152,7 @@ final class StatusBarController: NSObject {
     func setActiveInputSource(_ active: Bool) {
         guard isActiveInputSource != active else { return }
         isActiveInputSource = active
+        setLocalTranslateHotkey(active)
         if !active {
             frameIndex = 0
             stopIdleTimer(resetFrame: true)
@@ -487,12 +524,42 @@ final class StatusBarController: NSObject {
 
         let hotkeyGlyph = RewriteStore.shared.rewriteBinding().menuGlyph
         let rewriteItem = NSMenuItem(
-            title: "AI Rewrite… (\(hotkeyGlyph))",
+            title: "AI Rewrite · Local… (\(hotkeyGlyph))",
             action: #selector(handleRewrite),
             keyEquivalent: ""
         )
         rewriteItem.target = self
         m.addItem(rewriteItem)
+
+        let local = NSMenuItem(title: "Local Translate… (⌃⌥L)", action: #selector(handleLocalTranslate), keyEquivalent: "")
+        local.target = self
+        m.addItem(local)
+        let grammar = NSMenuItem(title: "Local Grammar Check…", action: #selector(handleLocalGrammar), keyEquivalent: "")
+        grammar.target = self
+        m.addItem(grammar)
+        let model = NSMenuItem(title: "Local Models", action: nil, keyEquivalent: "")
+        let list = NSMenu(title: "Local Models")
+        let description = downloadingLocalModel ? "Downloading Myanmar Translator…" :
+            LocalTranslation.ready ? "Myanmar Translator 210M Pro · Ready offline" : "Myanmar Translator 210M Pro · 424 MB"
+        let header = NSMenuItem(title: description, action: nil, keyEquivalent: "")
+        list.addItem(header)
+        if !downloadingLocalModel {
+            let ready = LocalTranslation.ready
+            let manage = NSMenuItem(title: ready ? "Remove Download" : "Download English ↔ Myanmar (424 MB)",
+                action: ready ? #selector(handleRemoveLocalModel) : #selector(handleDownloadLocalModel), keyEquivalent: "")
+            manage.target = self
+            list.addItem(manage)
+        }
+        list.addItem(.separator())
+        for (value,title) in [("auto","Target: Automatic"),("en","Target: English"),("my","Target: Myanmar")] {
+            let item = NSMenuItem(title: title, action: #selector(handleTranslationTarget(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = value
+            item.state = (UserDefaults.standard.string(forKey: LocalTranslation.targetKey) ?? "auto") == value ? .on : .off
+            list.addItem(item)
+        }
+        model.submenu = list
+        m.addItem(model)
 
         let resetRewriteItem = NSMenuItem(
             title: "Reset Rewrite App Permissions",
@@ -649,11 +716,51 @@ final class StatusBarController: NSObject {
         onOpenAIConfig?()
     }
 
-    @objc private func handleRewrite() {
-        if !AISuggester.shared.isReady {
-            onOpenAIConfig?()
-            return
+    @objc private func handleLocalGrammar() { onLocalGrammar?() }
+
+    @objc private func handleLocalTranslate() { onLocalTranslate?(false) }
+
+    @objc private func handleTranslationTarget(_ item: NSMenuItem) {
+        guard let value = item.representedObject as? String else { return }
+        UserDefaults.standard.set(value, forKey: LocalTranslation.targetKey)
+        rebuildMenu()
+    }
+
+    @objc private func handleDownloadLocalModel() {
+        guard !downloadingLocalModel else { return }
+        downloadingLocalModel = true
+        rebuildMenu()
+        Task { @MainActor in
+            do { try await LocalTranslation.download() }
+            catch {
+                let alert = NSAlert()
+                alert.messageText = "Could not download the local model"
+                alert.informativeText = error.localizedDescription
+                alert.runModal()
+            }
+            downloadingLocalModel = false
+            rebuildMenu()
         }
+    }
+
+    @objc private func handleRemoveLocalModel() {
+        guard !downloadingLocalModel else { return }
+        let alert = NSAlert()
+        alert.messageText = "Remove downloaded Myanmar Translator?"
+        alert.informativeText = "You can download the 424 MB model again. Keyboard and AI provider settings will stay unchanged."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Remove")
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        do { try FileManager.default.removeItem(at: LocalTranslation.pack) }
+        catch {
+            alert.messageText = "Could not remove download"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
+        rebuildMenu()
+    }
+
+    @objc private func handleRewrite() {
         onRewrite?()
     }
 

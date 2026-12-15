@@ -260,7 +260,7 @@ final class MBoardInputController: IMKInputController {
 
         // AI Rewrite hotkey (default ⌃⌥R) — intercept before generic modifier pass-through.
         if matchesRewriteHotkey(flags: flags, keyCode: keyCode, event: event) {
-            invokeAIRewrite(client: client)
+            invokeAIRewrite(client: client, localRewrite: true)
             return true
         }
 
@@ -274,6 +274,11 @@ final class MBoardInputController: IMKInputController {
             oneWordEnglish = start
             dropPendingSuggestionWork()
             CandidatesPanel.shared.hide()
+            return true
+        }
+        if keyCode == kVK_ANSI_L, !event.isARepeat,
+           flags.intersection([.command, .option, .control, .shift]) == [.control, .option] {
+            invokeAIRewrite(client: client, localTranslation: true)
             return true
         }
         if TypingOptions.enabled("writingCommands"),
@@ -1063,21 +1068,30 @@ final class MBoardInputController: IMKInputController {
         sb.onOpenAIConfig = { [weak self] in self?.openAIConfig(nil) }
         sb.onClearLearned = { [weak self] in self?.clearLearnedWords(nil) }
         sb.onRefreshAIProfile = { [weak self] in self?.refreshAIProfileNow() }
+        sb.onLocalTranslate = { [weak self] fromHotkey in
+            guard let self, let client = self.lastClient else { return }
+            if fromHotkey {
+                guard !self.excelFormula, !self.privateInput,
+                      let clientBundle = client.bundleIdentifier(),
+                      clientBundle == self.hostID else { return }
+            }
+            self.invokeAIRewrite(client: client, localTranslation: true)
+        }
+        sb.onLocalGrammar = { [weak self] in
+            guard let self, let client = self.lastClient else { return }
+            self.invokeAIRewrite(client: client, localGrammar: true)
+        }
         sb.onRewrite = { [weak self] in
             guard let self else { return }
             if let client = self.lastClient {
-                self.invokeAIRewrite(client: client)
-            } else if !AISuggester.shared.isReady {
-                self.openAIConfig(nil)
+                self.invokeAIRewrite(client: client, localRewrite: true)
             }
         }
     }
 
     @objc private func invokeAIRewriteMenu(_ sender: Any?) {
         if let client = lastClient {
-            invokeAIRewrite(client: client)
-        } else if !AISuggester.shared.isReady {
-            openAIConfig(nil)
+            invokeAIRewrite(client: client, localRewrite: true)
         }
     }
 
@@ -1097,11 +1111,11 @@ final class MBoardInputController: IMKInputController {
         return binding.matches(flags: present, key: key)
     }
 
-    private func invokeAIRewrite(client: IMKTextInput & NSObjectProtocol, command: WritingCommand? = nil) {
+    private func invokeAIRewrite(client: IMKTextInput & NSObjectProtocol, command: WritingCommand? = nil, localTranslation: Bool = false, localGrammar: Bool = false, localRewrite: Bool = false) {
         guard !privateInput else { return }
         // Explicit request: allowed even right after a click closed the popup.
         CandidatesPanel.shared.noteKeyTyped()
-        if !AISuggester.shared.isReady {
+        if !localTranslation && !localGrammar && !localRewrite && !AISuggester.shared.isReady {
             openAIConfig(nil)
             return
         }
@@ -1121,6 +1135,9 @@ final class MBoardInputController: IMKInputController {
 
         RewriteController.shared.invoke(
             command: command ?? TypingOptions.appCommand(hostID),
+            localTranslation: localTranslation,
+            localGrammar: localGrammar,
+            localRewrite: localRewrite,
             client: client,
             imeBuffer: imeBuffer,
             styleContext: style,

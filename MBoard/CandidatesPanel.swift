@@ -32,6 +32,41 @@ private final class CandidateRowView: NSView {
     private var wordInset: NSLayoutConstraint!
     private var hintInset: NSLayoutConstraint!
 
+    func showScrollableTranslation(_ text: String, font: NSFont) {
+        wordLabel.isHidden = true
+        let scroll = NSScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+
+        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: max(80, bounds.width - 155), height: bounds.height - 12))
+        textView.string = text
+        textView.font = font
+        textView.textColor = .labelColor
+        textView.drawsBackground = false
+        textView.isEditable = false
+        textView.isSelectable = false
+        textView.isHorizontallyResizable = false
+        textView.isVerticallyResizable = true
+        textView.autoresizingMask = [.width]
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.heightTracksTextView = false
+        textView.textContainer?.containerSize = NSSize(width: max(80, bounds.width - 155), height: CGFloat.greatestFiniteMagnitude)
+        textView.textContainerInset = NSSize(width: 0, height: 5)
+        scroll.documentView = textView
+        addSubview(scroll)
+        NSLayoutConstraint.activate([
+            scroll.leadingAnchor.constraint(equalTo: indexLabel.trailingAnchor, constant: 6),
+            scroll.trailingAnchor.constraint(equalTo: accentPill.leadingAnchor, constant: -8),
+            scroll.topAnchor.constraint(equalTo: topAnchor, constant: 5),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -5),
+        ])
+        scroll.setAccessibilityLabel("Full local result. Scroll to read, or press Tab to replace.")
+    }
+
     func useHorizontalLayout() {
         indexLabel.isHidden = true
         indexWidth.constant = 0
@@ -309,8 +344,14 @@ final class CandidatesPanel: NSPanel {
             panelWidth = min(300, max(148, maxWidth + 84))
         }
         let rowHeights: [CGFloat] = visible.indices.map { i in
-            wantsWrap ? rowHeight(for: capped[i], font: fonts[i], width: panelWidth - 154)
-                      : (regular ? 36 : 30)
+            if capped[i].isRewrite && (capped[i].toneLabel == "Local" || capped[i].toneLabel == "Local Grammar" || capped[i].toneLabel == "Local Rewrite") {
+                let measured = (capped[i].title as NSString).boundingRect(
+                    with: NSSize(width: panelWidth - 155, height: CGFloat.greatestFiniteMagnitude),
+                    options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: fonts[i]])
+                return max(baseRowHeight, min(305, ceil(measured.height) + 31))
+            }
+            return wantsWrap ? rowHeight(for: capped[i], font: fonts[i], width: panelWidth - 154)
+                             : (regular ? 36 : 30)
         }
         let panelHeight = (horizontal ? rowHeights[0] : rowHeights.reduce(0, +)) + pad * 2
         let size = NSSize(width: panelWidth, height: panelHeight)
@@ -347,6 +388,9 @@ final class CandidatesPanel: NSPanel {
             // "Keep what I typed" row (beside a spelling fix) shows in quotes, like iOS / upstream.
             row.wordLabel.stringValue = item.action == .keep ? "“\(item.title)”" : item.title
             row.wordLabel.toolTip = item.title
+            if item.isRewrite && (item.toneLabel == "Local" || item.toneLabel == "Local Grammar" || item.toneLabel == "Local Rewrite") {
+                row.showScrollableTranslation(item.title, font: fonts[index])
+            }
             row.accentRole = ToneAccent.role(
                 toneLabel: item.toneLabel,
                 isAI: item.isAI,

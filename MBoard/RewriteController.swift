@@ -46,6 +46,8 @@ final class RewriteController {
     }
 
     func cancel() {
+        localTranslationTask?.cancel()
+        localTranslationTask = nil
         clipboardPollTask?.cancel()
         clipboardPollTask = nil
         restoreClipboardIfNeeded()
@@ -57,9 +59,16 @@ final class RewriteController {
     // MARK: - Invoke
 
     private var command: WritingCommand?
+    private var useLocalTranslation = false
+    private var useLocalGrammar = false
+    private var useLocalRewrite = false
+    private var localTranslationTask: Task<Void, Never>?
 
     func invoke(
         command: WritingCommand? = nil,
+        localTranslation: Bool = false,
+        localGrammar: Bool = false,
+        localRewrite: Bool = false,
         client: IMKTextInput & NSObjectProtocol,
         imeBuffer: String,
         styleContext: String?,
@@ -68,8 +77,15 @@ final class RewriteController {
     ) {
         cancel()
         self.command = command
+        self.useLocalTranslation = localTranslation
+        self.useLocalGrammar = localGrammar
+        self.useLocalRewrite = localRewrite
 
-        guard AISuggester.shared.isReady else {
+        if localTranslation && !LocalTranslation.ready {
+            present([.rewriteError("Download Myanmar Translator in MBoard → Local Models first")], caret)
+            return
+        }
+        guard localTranslation || localGrammar || localRewrite || AISuggester.shared.isReady else {
             StatusBarController.shared.setRewriteActivity(.failure)
             present([.rewriteError("Key missing — Configure AI…", actionID: "configure")], caret)
             return
@@ -243,7 +259,8 @@ final class RewriteController {
                 let preview = Self.previewPrefix(text, max: 48)
                 let caretNow = caret
                 present([
-                    .rewriteConfirm("Send “\(preview)” to AI? (⇥ confirm)", actionID: "confirm-clipboard"),
+                    .rewriteConfirm((self.useLocalTranslation || self.useLocalGrammar || self.useLocalRewrite) ? "Use copied text on this Mac? (⇥ confirm)"
+                                    : "Send “\(preview)” to AI? (⇥ confirm)", actionID: "confirm-clipboard"),
                     .rewriteGuidance("Esc cancels — clipboard will be restored", actionID: "refuse-confirm"),
                 ], caretNow)
                 return
@@ -294,6 +311,38 @@ final class RewriteController {
         }
 
         let mask = RewriteMasking.mask(snapshot.text, customTerms: cfg.customMaskTerms)
+        if useLocalTranslation || useLocalGrammar || useLocalRewrite {
+            let grammar = useLocalGrammar
+            let rewrite = useLocalRewrite
+            phase = .pending(snapshot: snapshot, mask: mask)
+            pendingSavedClipboard = savedClipboard
+            StatusBarController.shared.setRewriteActivity(.sending)
+            present([.rewriteGuidance(grammar ? "Checking English grammar on this Mac…" : rewrite ? "Rewriting on this Mac…" : "Translating on this Mac…", actionID: "dismiss")], caret)
+            let target = LocalTranslation.target(for: snapshot.text)
+            localTranslationTask = Task { @MainActor [weak self] in
+                do {
+                    let result = (grammar || rewrite) ? try await LocalGrammar.edit(snapshot.text, rewrite: rewrite)
+                        : try await LocalTranslation.translate(snapshot.text, target: target)
+                    guard let self, !Task.isCancelled, !InputPrivacy.blocked,
+                          case .pending(let active, _) = self.phase, active == snapshot else { return }
+                    if (grammar || rewrite) && result == snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines) {
+                        self.cancel()
+                        present([.rewriteGuidance(grammar ? "No grammar corrections suggested" : "No rewrite changes suggested", actionID: "dismiss")], caret)
+                        return
+                    }
+                    self.phase = .showingVariants(snapshot: snapshot, mask: mask, targetEnglish: grammar || rewrite || target == "en")
+                    StatusBarController.shared.setRewriteActivity(.success)
+                    present([.rewriteVariant(text: result, tone: grammar ? "Local Grammar" : rewrite ? "Local Rewrite" : "Local")], caret)
+                } catch {
+                    guard let self, !Task.isCancelled,
+                          case .pending(let active, _) = self.phase, active == snapshot else { return }
+                    self.cancel()
+                    StatusBarController.shared.setRewriteActivity(.failure)
+                    present([.rewriteError(error.localizedDescription)], caret)
+                }
+            }
+            return
+        }
         phase = .pending(snapshot: snapshot, mask: mask)
         StatusBarController.shared.setRewriteActivity(.sending)
         pendingSavedClipboard = savedClipboard
