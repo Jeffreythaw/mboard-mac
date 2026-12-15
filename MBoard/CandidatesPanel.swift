@@ -261,6 +261,12 @@ final class CandidatesPanel: NSPanel {
 
     var isShowing: Bool { isVisible && !items.isEmpty }
 
+    /// Results made on this Mac (translator, Qwen or Ollama) get the full scrollable row.
+    static func isLocalResult(_ tag: String?) -> Bool {
+        guard let tag else { return false }
+        return tag.hasPrefix("Local") || tag.hasSuffix("· Qwen") || tag.hasSuffix("· Ollama")
+    }
+
     /// True when the panel is showing rewrite variants / action rows (modal digit keys apply).
     var isShowingRewriteSession: Bool {
         isShowing && items.contains { $0.isRewrite || $0.isActionRow || $0.isErrorRow || $0.isConfirmRow }
@@ -347,7 +353,7 @@ final class CandidatesPanel: NSPanel {
             panelWidth = min(300, max(148, maxWidth + 84))
         }
         let rowHeights: [CGFloat] = visible.indices.map { i in
-            if capped[i].isRewrite && (capped[i].toneLabel?.hasPrefix("Local") == true) {
+            if capped[i].isRewrite && Self.isLocalResult(capped[i].toneLabel) {
                 let measured = (capped[i].title as NSString).boundingRect(
                     with: NSSize(width: panelWidth - 155, height: CGFloat.greatestFiniteMagnitude),
                     options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: fonts[i]])
@@ -392,7 +398,7 @@ final class CandidatesPanel: NSPanel {
             // "Keep what I typed" row (beside a spelling fix) shows in quotes, like iOS / upstream.
             row.wordLabel.stringValue = item.action == .keep ? "“\(item.title)”" : item.title
             row.wordLabel.toolTip = item.title
-            if item.isRewrite && (item.toneLabel?.hasPrefix("Local") == true) {
+            if item.isRewrite && Self.isLocalResult(item.toneLabel) {
                 row.showScrollableTranslation(item.title, font: fonts[index])
             }
             row.accentRole = ToneAccent.role(

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.7.2 (29) · 15 Dec 2026
+
+- **AI Writing panel, like the iOS keyboards.** The AI Rewrite hotkey (⌃⌥R) on selected text now opens a small panel near the caret with four tabs: **Improve** (Check Grammar, Quick Improvement, Elevate, Expand, More Clarity, More Concise), **Translate** (Auto, To English, To Myanmar, using the 424 MB local translator), **Adjust Tone** (Professional, Friendly, Casual, Polite, Confident) and **Reply** (Positive, Neutral, Decline: a short reply to the selected or copied message). ←/→ switch tabs, 1–6 or ↑/↓ + Return choose, Esc closes; clicks work too. The result preview works as before (Tab inserts, Esc cancels, "· Qwen" / "· Ollama" tag) and has a "← More options" row to try another option on the same text.
+- **Apple Intelligence removed.** Its results were not reliable enough (it completed unfinished sentences and invented details). AI Writing now runs on the downloaded Qwen 4B model, with a running Ollama as fallback. MBoard no longer links Apple's FoundationModels framework. If Qwen 4B is not downloaded, the panel offers "Download Qwen 4B (2.5 GB)" or Skip.
+- **Checks per option.** Check Grammar keeps its strict checks. Quick Improvement, More Clarity and More Concise must not add content: invented words and changed qualifiers are listed under the result. Elevate, Expand and the tones may add wording; a changed negation is flagged. Every option still blocks a changed number, amount, time, reference code or weekday, and a reply may not invent one ([ ] marks a detail you fill in).
+- Improve, Adjust Tone and Reply work on English text; Myanmar text is pointed to Translate (Qwen 4B answered in English when asked to edit Myanmar text).
+
 ## 0.7.1 (28) · 15 Dec 2026
 
 - **Local Rewrite no longer refuses short selections.** "What the hell is" was rejected with "may have changed a fact or qualifier" because any rewrite of a 16-character text failed the length check. Rewrites now show the result; only a changed number, reference code or weekday still blocks it. Local Grammar keeps its strict checks but skips the length check under 40 characters.

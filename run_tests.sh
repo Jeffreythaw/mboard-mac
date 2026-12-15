@@ -30,5 +30,7 @@ cp $B/Resources/BurmeseWords.txt $B/Resources/BurmeseWordFreq.txt build/tests/
 ./build/tests/autocorrect
 swiftc $B/Core/PopupPlacement.swift Tests/PopupPlacementTests.swift -o build/tests/placement
 ./build/tests/placement
-swiftc $B/Core/LocalEditCheck.swift Tests/LocalEditCheckTests.swift -o build/tests/editcheck
+swiftc $B/Core/LocalEditCheck.swift $B/Core/LocalWritingAction.swift Tests/LocalEditCheckTests.swift -o build/tests/editcheck
 ./build/tests/editcheck
+swiftc $B/Core/LocalEditCheck.swift $B/Core/LocalWritingAction.swift Tests/LocalWritingActionTests.swift -o build/tests/writingactions
+./build/tests/writingactions

@@ -112,6 +112,33 @@ enum LocalEditCheck {
         return added
     }
 
+    /// Per AI Writing option (see `LocalWritingAction.check`).
+    static func assess(source: String, result: String, check: LocalWritingAction.Check) -> Verdict {
+        switch check {
+        case .grammar: return assess(source: source, result: result, rewrite: false)
+        case .faithful: return assess(source: source, result: result, rewrite: true)
+        case .reworded:
+            let trimmed = result.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return .block("The local model returned nothing. Nothing was replaced.") }
+            guard protectedFacts(source) == protectedFacts(trimmed), weekdays(source) == weekdays(trimmed) else {
+                return .block(changedFactMessage)
+            }
+            // Tone and style changes may add "could" or "please"; only a changed negation matters.
+            let negations: Set<String> = ["not", "no", "never", "none", "without", "except", "unless"]
+            let before = qualifiers(source).filter(negations.contains), after = qualifiers(trimmed).filter(negations.contains)
+            return before == after ? .ok : .warn(["⚠ Check: a negation such as “not” changed"])
+        case .reply:
+            let trimmed = result.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return .block("The local model returned nothing.") }
+            let known = Set(protectedFacts(source)), days = Set(weekdays(source))
+            let invented = protectedFacts(trimmed).filter { !known.contains($0) }
+            guard invented.isEmpty, weekdays(trimmed).allSatisfy(days.contains) else {
+                return .block("The reply made up a number, time or day. Nothing was inserted.")
+            }
+            return trimmed.contains("[ ]") ? .warn(["⚠ Fill in the [ ] before sending"]) : .ok
+        }
+    }
+
     static func assess(source: String, result: String, rewrite: Bool) -> Verdict {
         let trimmed = result.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .block("The local model returned nothing. Nothing was replaced.") }

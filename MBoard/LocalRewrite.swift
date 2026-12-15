@@ -1,25 +1,19 @@
 import CryptoKit
 import Foundation
-#if canImport(FoundationModels)
-import FoundationModels
-#endif
 
-/// Offline engines for Local Rewrite / Local Grammar, tried in this order:
-/// Apple Intelligence (on-device), then MBoard's bundled llama.cpp helper with a downloaded
-/// Qwen 4B model, then an already-running Ollama. None of them uses a cloud service, and the
+/// Offline engines for AI Writing, tried in this order: MBoard's bundled llama.cpp helper
+/// with a downloaded Qwen 4B model, then an already-running Ollama. None of them uses a cloud service, and the
 /// Qwen model always runs in a separate process so the input method never holds it in memory.
 enum LocalRewriteEngine: String, CaseIterable {
-    case apple, qwen, ollama
+    case qwen, ollama
     var label: String {
         switch self {
-        case .apple: return "Apple Intelligence"
         case .qwen: return "Qwen 4B"
         case .ollama: return "Ollama"
         }
     }
     var shortLabel: String {
         switch self {
-        case .apple: return "Apple"
         case .qwen: return "Qwen"
         case .ollama: return "Ollama"
         }
@@ -30,7 +24,7 @@ enum LocalRewrite {
     static let modelName = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
     static let modelDir = LocalTranslation.root.appendingPathComponent("qwen3-4b-instruct-2507-q4km", isDirectory: true)
     static var modelFile: URL { modelDir.appendingPathComponent(modelName) }
-    /// Hidden testing/override default: "apple", "qwen" or "ollama" forces one engine.
+    /// Hidden testing/override default: "qwen" or "ollama" forces one engine.
     static let forcedEngineKey = "localRewriteEngine"
     static let helperName = "mboard-local-rewriter"
     private static let modelURL = "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/" + modelName
@@ -41,7 +35,7 @@ enum LocalRewrite {
         let message: String
         var errorDescription: String? { message }
     }
-    static let setupMessage = "Set up Local Rewrite in MBoard → Local Models. No cloud request was made."
+    static let setupMessage = "Set up AI Writing in MBoard → Local Models. No cloud request was made."
 
     // MARK: Availability
 
@@ -72,29 +66,6 @@ enum LocalRewrite {
 
     static var qwenReady: Bool { qwenSupported && helper != nil && modelReady }
 
-    /// One line for the setup panel.
-    static var appleStatus: (ready: Bool, canEnable: Bool, text: String) {
-        #if canImport(FoundationModels)
-        if #available(macOS 26, *) {
-            switch SystemLanguageModel.default.availability {
-            case .available: return (true, false, "Ready")
-            case .unavailable(.appleIntelligenceNotEnabled):
-                return (false, true, "Off. Turn on Apple Intelligence in System Settings.")
-            case .unavailable(.modelNotReady): return (false, false, "macOS is still preparing it. Try again later.")
-            case .unavailable(.deviceNotEligible): return (false, false, "Not supported on this Mac")
-            default: return (false, false, "Not available")
-            }
-        }
-        #endif
-        return (false, false, "Needs macOS 26 or later")
-    }
-
-    static var appleAvailable: Bool {
-        #if canImport(FoundationModels)
-        if #available(macOS 26, *) { return SystemLanguageModel.default.availability == .available }
-        #endif
-        return false
-    }
 
     /// Last result of a background Ollama probe; used only for the menu label.
     @MainActor static var ollamaSeen = false
@@ -117,35 +88,8 @@ enum LocalRewrite {
     /// The engine that would be used next, ignoring Ollama when it has not been seen.
     @MainActor static var activeEngine: LocalRewriteEngine? {
         if let forced = UserDefaults.standard.string(forKey: forcedEngineKey).flatMap(LocalRewriteEngine.init) { return forced }
-        if appleAvailable { return .apple }
         if qwenReady { return .qwen }
         return ollamaSeen ? .ollama : nil
-    }
-
-    // MARK: Apple Intelligence
-
-    static func apple(system: String, user: String, key: String, temperature: Double) async throws -> String {
-        #if canImport(FoundationModels)
-        if #available(macOS 26, *) {
-            guard SystemLanguageModel.default.availability == .available else { throw Failure(message: setupMessage) }
-            let session = LanguageModelSession(model: .default, instructions: system)
-            let options = GenerationOptions(temperature: temperature, maximumResponseTokens: 700)
-            do {
-                if key == "corrected" {
-                    return try await session.respond(to: user, generating: AppleCorrection.self, options: options).content.corrected
-                }
-                return try await session.respond(to: user, generating: AppleRewrite.self, options: options).content.text
-            } catch let error as LanguageModelSession.GenerationError {
-                switch error {
-                case .exceededContextWindowSize: throw Failure(message: "Select a shorter passage for Apple Intelligence.")
-                case .guardrailViolation, .refusal: throw Failure(message: "Apple Intelligence declined this text. Nothing was replaced.")
-                case .unsupportedLanguageOrLocale: throw Failure(message: "Apple Intelligence doesn’t support this language yet.")
-                default: throw Failure(message: "Apple Intelligence couldn’t edit this text. No cloud request was made.")
-                }
-            }
-        }
-        #endif
-        throw Failure(message: setupMessage)
     }
 
     // MARK: Bundled llama.cpp + Qwen 4B
@@ -265,8 +209,7 @@ enum LocalRewrite {
     }
 
     static let licenseNotice = """
-    Local Rewrite runs on this Mac. Apple Intelligence is used when macOS provides it.
-    Otherwise MBoard runs llama.cpp v1.1.1 (MIT, © The ggml authors; includes nlohmann/json, MIT) \
+    AI Writing runs on this Mac. MBoard runs llama.cpp v1.1.1 (MIT, © The ggml authors; includes nlohmann/json, MIT) \
     with Qwen3-4B-Instruct-2507 Q4_K_M (Apache 2.0, © Alibaba Cloud; GGUF by Unsloth, \
     revision a06e946). Ollama is used only if you already run it.
 
@@ -274,15 +217,3 @@ enum LocalRewrite {
     SentencePiece v0.2.0 (Apache 2.0) and code from the original MBoard core (MIT).
     """
 }
-
-#if canImport(FoundationModels)
-@available(macOS 26, *)
-@Generable struct AppleCorrection {
-    var corrected: String
-}
-
-@available(macOS 26, *)
-@Generable struct AppleRewrite {
-    var text: String
-}
-#endif

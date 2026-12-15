@@ -330,9 +330,21 @@ final class MBoardInputController: IMKInputController {
 
         StatusBarController.shared.pulseTyping()
 
+        // AI Writing panel (Improve / Translate / Adjust Tone / Reply) takes the keys while open.
+        if WritingToolsPanel.shared.isShowing {
+            if WritingToolsPanel.shared.handleKey(Int(keyCode), characters: event.charactersIgnoringModifiers) {
+                return true
+            }
+            // Any other key closes the panel and types as usual.
+            WritingToolsPanel.shared.close()
+        }
+
         // Shared candidate popup navigation (↑ / ↓ / Tab / Enter / Esc) + rewrite modal digits
         if CandidatesPanel.shared.isShowing {
             switch keyCode {
+            case kVK_LeftArrow where RewriteController.shared.canReopenWritingPanel:
+                RewriteController.shared.reopenWritingPanel()
+                return true
             case kVK_DownArrow:
                 CandidatesPanel.shared.moveSelection(1)
                 return true

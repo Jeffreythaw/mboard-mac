@@ -564,12 +564,12 @@ final class StatusBarController: NSObject {
             item.state = (UserDefaults.standard.string(forKey: LocalTranslation.targetKey) ?? "auto") == value ? .on : .off
             list.addItem(item)
         }
-        // Rewrite / grammar engine: Apple Intelligence → bundled Qwen 4B → Ollama.
+        // AI Writing engine: bundled Qwen 4B → Ollama.
         list.addItem(.separator())
         let rewriteHeader = NSMenuItem(title: rewriteModelTitle(), action: nil, keyEquivalent: "")
         rewriteModelHeader = rewriteHeader
         list.addItem(rewriteHeader)
-        let setup = NSMenuItem(title: "Set Up Local Rewrite…", action: #selector(handleRewriteSetup), keyEquivalent: "")
+        let setup = NSMenuItem(title: "Set Up AI Writing…", action: #selector(handleRewriteSetup), keyEquivalent: "")
         setup.target = self
         list.addItem(setup)
         if !downloadingRewriteModel && (LocalRewrite.qwenSupported || LocalRewrite.modelReady) {
@@ -793,10 +793,9 @@ final class StatusBarController: NSObject {
             return pct >= 100 ? "Verifying Qwen 4B…" : "Downloading Qwen 4B… \(pct)%"
         }
         switch LocalRewrite.activeEngine {
-        case .apple?: return "Rewrite: Apple Intelligence · Ready"
-        case .qwen?: return "Rewrite: Qwen 4B · Ready offline"
-        case .ollama?: return "Rewrite: Ollama · Ready"
-        case nil: return "Rewrite: Not set up"
+        case .qwen?: return "AI Writing: Qwen 4B · Ready offline"
+        case .ollama?: return "AI Writing: Ollama · Ready"
+        case nil: return "AI Writing: Not set up"
         }
     }
 
@@ -821,22 +820,20 @@ final class StatusBarController: NSObject {
         Task { @MainActor in
             let ollama = await LocalRewrite.ollamaReachable()
             LocalRewrite.ollamaSeen = ollama
-            let apple = LocalRewrite.appleStatus
             let qwenText: String
             if !LocalRewrite.qwenSupported { qwenText = "Requires a Mac with Apple silicon" }
             else if downloadingRewriteModel { qwenText = "Downloading…" }
             else if LocalRewrite.qwenReady { qwenText = "Ready offline" }
             else if LocalRewrite.helper == nil { qwenText = "Engine missing from this MBoard build" }
             else { qwenText = "Not downloaded (2.5 GB)" }
-            let ready = apple.ready || LocalRewrite.qwenReady || ollama
+            let ready = LocalRewrite.qwenReady || ollama
             let alert = NSAlert()
-            alert.messageText = ready ? "Local Rewrite is ready" : "Set Up Local Rewrite"
+            alert.messageText = ready ? "AI Writing is ready" : "Set Up AI Writing"
             alert.informativeText = """
-            AI Rewrite and Local Grammar run only on this Mac. MBoard uses the first engine that is ready:
+            AI Writing (Improve, Adjust Tone, Reply, Local Grammar) runs only on this Mac:
 
-            1. Apple Intelligence: \(apple.text)
-            2. Qwen 4B offline model: \(qwenText)
-            3. Ollama: \(ollama ? "Ready" : "Not running (optional)")
+            1. Qwen 4B offline model: \(qwenText)
+            2. Ollama: \(ollama ? "Ready" : "Not running (optional)")
 
             \(ready ? "No further setup needed." : "Typing, suggestions and Translate work without this. You can set it up later in MBoard → Local Models.")
             """
@@ -844,14 +841,6 @@ final class StatusBarController: NSObject {
             if LocalRewrite.qwenSupported && !LocalRewrite.qwenReady && !downloadingRewriteModel && LocalRewrite.helper != nil {
                 alert.addButton(withTitle: "Download Qwen 4B (2.5 GB)")
                 actions.append { self.startRewriteDownload() }
-            }
-            if apple.canEnable {
-                alert.addButton(withTitle: "Open Apple Intelligence Settings")
-                actions.append {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.Siri-Settings.extension") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
             }
             alert.addButton(withTitle: ready ? "OK" : "Skip")
             actions.append {}
@@ -875,16 +864,16 @@ final class StatusBarController: NSObject {
         guard !downloadingRewriteModel else { return }
         let confirm = NSAlert()
         confirm.messageText = "Download the offline rewrite model?"
-        confirm.informativeText = "Qwen 4B (2.5 GB) lets AI Rewrite and Local Grammar run on this Mac without Ollama or a cloud service. "
-            + (LocalRewrite.appleAvailable ? "Apple Intelligence is available and will still be used first. " : "")
-            + "The file is checked before it is used."
+        confirm.informativeText = "Qwen 4B (2.5 GB) lets AI Writing and Local Grammar run on this Mac without Ollama or a cloud service. The file is checked before it is used."
         confirm.addButton(withTitle: "Download")
         confirm.addButton(withTitle: "Cancel")
         guard confirm.runModal() == .alertFirstButtonReturn else { return }
         startRewriteDownload()
     }
 
-    private func startRewriteDownload() {
+    var isDownloadingRewriteModel: Bool { downloadingRewriteModel }
+
+    func startRewriteDownload() {
         guard !downloadingRewriteModel else { return }
         downloadingRewriteModel = true
         rebuildMenu()
@@ -915,7 +904,7 @@ final class StatusBarController: NSObject {
         let alert = NSAlert()
         alert.messageText = "Remove downloaded Qwen 4B rewrite model?"
         alert.informativeText = "This frees 2.5 GB. You can download it again. "
-            + (LocalRewrite.appleAvailable ? "Apple Intelligence will keep handling Local Rewrite." : "Local Rewrite will use Ollama if it is running, otherwise it will ask you to set it up again.")
+            + "AI Writing will use Ollama if it is running, otherwise it will ask you to set it up again."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Remove")
         guard alert.runModal() == .alertSecondButtonReturn else { return }
