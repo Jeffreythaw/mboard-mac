@@ -11,3 +11,17 @@ ai-config.json
 ai-learned-phrases.json
 **/ai-learned-phrases.json
 # rewrite-config.json shipped defaults in MBoard/Resources/ are intentional (no API keys)
+
+# Signing material and secrets
+*.p12
+*.p8
+*.cer
+*.pem
+*.mobileprovision
+*.provisionprofile
+*.keystore
+.env
+.env.*
+# Downloaded model files
+*.gguf
+*.safetensors
