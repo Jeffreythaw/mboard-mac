@@ -56,6 +56,13 @@ final class UpdateChecker {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.5.3"
     }
 
+    var currentBuild: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "–"
+    }
+
+    /// "0.7.0 (27)": shown at the top of the menu and in Settings so an install is easy to confirm.
+    var versionLabel: String { "\(currentVersion) (\(currentBuild))" }
+
     private init() {}
 
     func startPeriodicChecks() {

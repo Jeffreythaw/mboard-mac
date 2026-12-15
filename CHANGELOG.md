@@ -2,33 +2,16 @@
 
 ## Unreleased
 
-### Local 0.6.7
+## 0.7.0 (27) · 15 Dec 2026
 
-- Send the main AI Rewrite command and its existing hotkey to the local Qwen model shared with Writing Helper. No API key or open helper app needed. Existing provider shortcuts and auto suggestions are unchanged.
+From this release every update raises the visible version (0.7.1, 0.7.2, …), not only the build number.
 
-### Local 0.6.6
-
-- Remove API key entry from MBoard Settings and link to the optional Writing Helper. Keep existing saved keys and provider destinations unchanged.
-
-### Local 0.6.5
-
-- Add manual English Local Grammar Check via Qwen 4B and a full-text preview. No changes to translation, suggestions, or provider settings.
-
-### Local 0.6.4
-
-- Advance the visible app version; no translation or shortcut changes.
-
-### Local 0.6.3 (22)
-
-- Show the entire Local Translate result in a scrollable preview instead of clipping it at four lines. Existing Tab-to-replace still applies the full result.
-
-### Local 0.6.2 (21)
-
-- Register the Local Translate shortcut with macOS while MBoard is active so it does not rely on the editor passing Control–Option–L to the input controller.
-
-### Local 0.6.1 (20)
-
-- Add on-device English ↔ Myanmar translation with a downloadable model and preview. Existing provider settings are unchanged.
+- **Version you can see.** The MBoard menu now starts with "MBoard 0.7.0 (27)", Settings shows the same, and `install.sh` ends with "Installed MBoard 0.7.0 (27)".
+- **Suggestion bar no longer covers the line you are typing.** Chromium-based apps (Claude, Slack, Chrome and other Electron apps) answer MBoard's caret question one keystroke late, so right after a line wrapped the bar was placed under the previous line, on top of the new one. MBoard now anchors the bar to the text being composed as well as the caret, re-checks the caret shortly after showing, and only places the bar fully below or fully above the line. The Excel protection from build 19 is unchanged.
+- **AI Rewrite and Local Grammar without Ollama.** MBoard uses Apple Intelligence when macOS offers it, otherwise a downloadable Qwen 4B model (2.5 GB, checked before use) run by a bundled llama.cpp helper in its own process. A running Ollama is only a last fallback. No cloud service is used.
+- **Set Up Local Rewrite.** The first Rewrite with no engine opens a panel listing Apple Intelligence, Qwen 4B and Ollama with their state, offering Download (2.5 GB) or Apple Intelligence settings, or Skip (with "Don't show this again"). It is also in MBoard → Local Models, which shows the active engine and can download or remove the model. Qwen 4B requires a Mac with Apple silicon; Intel Macs are told so.
+- **English ↔ Myanmar Local Translate** (424 MB model, ⌃⌥L, full scrollable preview) now ships its engine inside MBoard.app as a universal binary, so Download works on any Mac. Licence notices are under Local Model Licences….
+- Local Grammar Check (English), Rewrite through the local model by default, and the Writing Helper link in Settings from the 0.6.2–0.6.7 local builds are included.
 
 ### Local 0.6.1 (19) · 14 Dec 2026
 

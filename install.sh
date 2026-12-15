@@ -22,6 +22,7 @@ else
     swiftc -O \
         -target arm64-apple-macosx14.0 \
         -framework AppKit -framework Carbon -framework InputMethodKit -framework CoreText -framework CryptoKit \
+        -Xlinker -weak_framework -Xlinker FoundationModels \
         MBoard/*.swift MBoard/Core/*.swift \
         -o "$APP_BUNDLE/Contents/MacOS/MBoard"
     sed -e 's/\$(EXECUTABLE_NAME)/MBoard/g' \
@@ -46,6 +47,7 @@ rm -rf "$DEST_APP"
 cp -R "$APP_BUNDLE" "$DEST_APP"
 # Remove the build staging bundle so LaunchServices only tracks ~/Library/Input Methods/MBoard.app.
 rm -rf "$APP_BUNDLE"
+zsh scripts/bundle-helpers.sh "$DEST_APP"
 codesign --force --deep --sign - "$DEST_APP"
 
 # Launch once so IMK/TIS see a live server before Enable (otherwise Enable can no-op
@@ -71,5 +73,7 @@ fi
 
 "$REGISTER_BIN" "$DEST_APP"
 
-echo "Installed to: $DEST_APP"
+INSTALLED_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$DEST_APP/Contents/Info.plist")"
+INSTALLED_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$DEST_APP/Contents/Info.plist")"
+echo "Installed MBoard ${INSTALLED_VERSION} (${INSTALLED_BUILD}) to: $DEST_APP"
 echo "Tip: use the menu bar item → Show System Input Source Name to toggle ModeNameVisible (install no longer forces it off)."

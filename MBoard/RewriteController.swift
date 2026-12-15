@@ -339,6 +339,9 @@ final class RewriteController {
                     self.cancel()
                     StatusBarController.shared.setRewriteActivity(.failure)
                     present([.rewriteError(error.localizedDescription)], caret)
+                    if (grammar || rewrite) && error.localizedDescription == LocalRewrite.setupMessage {
+                        StatusBarController.shared.presentRewriteSetup(automatic: true)
+                    }
                 }
             }
             return

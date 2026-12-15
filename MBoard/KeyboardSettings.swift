@@ -66,7 +66,7 @@ private struct SettingsView: View {
                     }.buttonStyle(.plain)
                 }
                 Spacer()
-                Text("v" + UpdateChecker.shared.currentVersion).foregroundStyle(.secondary)
+                Text("v" + UpdateChecker.shared.versionLabel).foregroundStyle(.secondary)
             }.padding(18).frame(width: 188).background(.quaternary.opacity(0.5))
             Divider()
             VStack(alignment: .leading, spacing: 14) {

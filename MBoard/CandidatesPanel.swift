@@ -212,6 +212,9 @@ final class CandidatesPanel: NSPanel {
     private var horizontal = false
     private var showHints = true
     private var anchor = NSRect.zero
+    private var anchorRecheck: DispatchWorkItem?
+    /// Set by the input controller: returns the current caret line rectangle.
+    var caretProvider: (() -> NSRect?)?
     private let baseRowHeight: CGFloat = 34
     private let pad: CGFloat = 3
     private let maxPanelWidth: CGFloat = 520
@@ -358,6 +361,7 @@ final class CandidatesPanel: NSPanel {
         if !wasVisible || previousLayout != horizontal { stableX = nil }
         let origin = placedOrigin(size: size, caret: caretScreenRect)
         setFrame(NSRect(origin: origin, size: size), display: false)
+        scheduleAnchorRecheck()
         container.layer?.borderColor = NSColor.separatorColor.cgColor
 
         var x = pad
@@ -550,7 +554,7 @@ final class CandidatesPanel: NSPanel {
         }
         let position = TypingOptions.text("popupPosition", default: "Auto")
         let maintainAbove = position == "Auto" && smart && isVisible && frame.minY >= caret.maxY
-            && frame.minY - caret.maxY <= 18
+            && frame.minY - caret.maxY <= 18 && !PopupPlacement.overlapsLine(frame, caret: caret)
         return Self.popupOrigin(size: size, caret: caret, visible: bounds,
                                 preferAbove: position == "Above" || maintainAbove,
                                 anchorX: stableX)
@@ -564,24 +568,30 @@ final class CandidatesPanel: NSPanel {
     /// Always inside `visible`, even when the host reports a caret far off screen.
     static func popupOrigin(size: NSSize, caret: NSRect, visible: NSRect,
                             preferAbove: Bool = false, anchorX: CGFloat? = nil) -> NSPoint {
-        let p = unclampedOrigin(size: size, caret: caret, visible: visible, preferAbove: preferAbove, anchorX: anchorX)
-        return NSPoint(x: max(visible.minX, min(p.x, visible.maxX - size.width)),
-                       y: max(visible.minY, min(p.y, visible.maxY - size.height)))
+        PopupPlacement.clampedOrigin(size: size, caret: caret, visible: visible,
+                                     preferAbove: preferAbove, anchorX: anchorX)
     }
 
-    private static func unclampedOrigin(size: NSSize, caret: NSRect, visible: NSRect,
-                                        preferAbove: Bool, anchorX: CGFloat?) -> NSPoint {
-        let gap: CGFloat = 12
-        let x = max(visible.minX, min(anchorX ?? caret.minX, visible.maxX - size.width))
-        let below = caret.minY - gap - size.height
-        let above = caret.maxY + gap
-        if preferAbove && above + size.height <= visible.maxY { return NSPoint(x: x, y: above) }
-        if below >= visible.minY { return NSPoint(x: x, y: below) }
-        if above + size.height <= visible.maxY { return NSPoint(x: x, y: above) }
-        // Large rewrites on small screens: prefer the side with more space.
-        let right = visible.maxX - caret.maxX
-        let left = caret.minX - visible.minX
-        return NSPoint(x: right > left ? visible.maxX - size.width : visible.minX,
-                       y: max(visible.minY, min(below, visible.maxY - size.height)))
+    /// Re-reads the caret shortly after showing: Chromium-based hosts update their caret
+    /// answer asynchronously, so the first answer after a line wrap can be one line stale.
+    private func scheduleAnchorRecheck() {
+        anchorRecheck?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.recheckAnchor(again: true) }
+        anchorRecheck = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+    }
+
+    private func recheckAnchor(again: Bool) {
+        guard isShowing, let fresh = caretProvider?(), fresh.height >= 4 else { return }
+        if abs(fresh.minY - anchor.minY) > 3 || abs(fresh.maxY - anchor.maxY) > 3
+            || PopupPlacement.overlapsLine(frame, caret: fresh) {
+            anchor = fresh
+            setFrameOrigin(placedOrigin(size: frame.size, caret: fresh))
+        }
+        if again {
+            let work = DispatchWorkItem { [weak self] in self?.recheckAnchor(again: false) }
+            anchorRecheck = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+        }
     }
 }

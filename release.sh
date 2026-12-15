@@ -39,6 +39,7 @@ else
 fi
 
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "$APP/Contents/Info.plist"
+zsh ./scripts/bundle-helpers.sh "$APP"
 codesign --force --deep --sign - "$APP"
 
 rm -f "$ZIP" "$SHA" "$PKG"

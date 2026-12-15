@@ -1637,21 +1637,22 @@ final class MBoardInputController: IMKInputController {
             let mouse = NSEvent.mouseLocation
             rect = NSRect(x: mouse.x, y: mouse.y, width: 0, height: 20)
         }
+        // Anchor to the composition too: Chromium hosts answer the caret query one keystroke
+        // late, so after a wrap it points at the previous line and the bar covered the line
+        // being typed. Excel likewise reports the editing row for the marked range.
+        let marked = client.markedRange()
+        if marked.location != NSNotFound && marked.length > 0 {
+            let region = client.firstRect(forCharacterRange: marked, actualRange: nil)
+            if usable(region) { rect = PopupPlacement.anchor(caret: rect, composition: region) }
+        }
         if (client.bundleIdentifier() ?? hostID).lowercased() == "com.microsoft.excel",
            TypingOptions.enabled("popupSmart", default: true) {
-            // Excel may return the editing row for the full marked range, but a
-            // smaller glyph rectangle for the caret. Exclude both on the same line.
-            let marked = client.markedRange()
-            if marked.location != NSNotFound && marked.length > 0 {
-                let region = client.firstRect(forCharacterRange: marked, actualRange: nil)
-                if region.height > 0 && region.height < 1000 &&
-                    region.maxY >= rect.minY && region.minY <= rect.maxY {
-                    let union = rect.union(region)
-                    rect.origin.y = union.minY
-                    rect.size.height = union.height
-                }
-            }
             rect = rect.insetBy(dx: 0, dy: 6)
+        }
+        CandidatesPanel.shared.caretProvider = { [weak self, weak client] in
+            guard let self, let client else { return nil }
+            let length = client.markedRange().length
+            return self.caretScreenRect(from: client, markedLength: length == NSNotFound ? 0 : length)
         }
         return rect
     }
