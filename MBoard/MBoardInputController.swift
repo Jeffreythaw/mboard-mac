@@ -260,7 +260,7 @@ final class MBoardInputController: IMKInputController {
 
         // AI Rewrite hotkey (default ⌃⌥R) — intercept before generic modifier pass-through.
         if matchesRewriteHotkey(flags: flags, keyCode: keyCode, event: event) {
-            invokeAIRewrite(client: client)
+            invokeAIRewrite(client: client, localRewrite: true)
             return true
         }
 
@@ -274,6 +274,11 @@ final class MBoardInputController: IMKInputController {
             oneWordEnglish = start
             dropPendingSuggestionWork()
             CandidatesPanel.shared.hide()
+            return true
+        }
+        if keyCode == kVK_ANSI_L, !event.isARepeat,
+           flags.intersection([.command, .option, .control, .shift]) == [.control, .option] {
+            invokeAIRewrite(client: client, localTranslation: true)
             return true
         }
         if TypingOptions.enabled("writingCommands"),
@@ -325,9 +330,21 @@ final class MBoardInputController: IMKInputController {
 
         StatusBarController.shared.pulseTyping()
 
+        // AI Writing panel (Improve / Translate / Adjust Tone / Reply) takes the keys while open.
+        if WritingToolsPanel.shared.isShowing {
+            if WritingToolsPanel.shared.handleKey(Int(keyCode), characters: event.charactersIgnoringModifiers) {
+                return true
+            }
+            // Any other key closes the panel and types as usual.
+            WritingToolsPanel.shared.close()
+        }
+
         // Shared candidate popup navigation (↑ / ↓ / Tab / Enter / Esc) + rewrite modal digits
         if CandidatesPanel.shared.isShowing {
             switch keyCode {
+            case kVK_LeftArrow where RewriteController.shared.canReopenWritingPanel:
+                RewriteController.shared.reopenWritingPanel()
+                return true
             case kVK_DownArrow:
                 CandidatesPanel.shared.moveSelection(1)
                 return true
@@ -1063,21 +1080,30 @@ final class MBoardInputController: IMKInputController {
         sb.onOpenAIConfig = { [weak self] in self?.openAIConfig(nil) }
         sb.onClearLearned = { [weak self] in self?.clearLearnedWords(nil) }
         sb.onRefreshAIProfile = { [weak self] in self?.refreshAIProfileNow() }
+        sb.onLocalTranslate = { [weak self] fromHotkey in
+            guard let self, let client = self.lastClient else { return }
+            if fromHotkey {
+                guard !self.excelFormula, !self.privateInput,
+                      let clientBundle = client.bundleIdentifier(),
+                      clientBundle == self.hostID else { return }
+            }
+            self.invokeAIRewrite(client: client, localTranslation: true)
+        }
+        sb.onLocalGrammar = { [weak self] in
+            guard let self, let client = self.lastClient else { return }
+            self.invokeAIRewrite(client: client, localGrammar: true)
+        }
         sb.onRewrite = { [weak self] in
             guard let self else { return }
             if let client = self.lastClient {
-                self.invokeAIRewrite(client: client)
-            } else if !AISuggester.shared.isReady {
-                self.openAIConfig(nil)
+                self.invokeAIRewrite(client: client, localRewrite: true)
             }
         }
     }
 
     @objc private func invokeAIRewriteMenu(_ sender: Any?) {
         if let client = lastClient {
-            invokeAIRewrite(client: client)
-        } else if !AISuggester.shared.isReady {
-            openAIConfig(nil)
+            invokeAIRewrite(client: client, localRewrite: true)
         }
     }
 
@@ -1097,11 +1123,11 @@ final class MBoardInputController: IMKInputController {
         return binding.matches(flags: present, key: key)
     }
 
-    private func invokeAIRewrite(client: IMKTextInput & NSObjectProtocol, command: WritingCommand? = nil) {
+    private func invokeAIRewrite(client: IMKTextInput & NSObjectProtocol, command: WritingCommand? = nil, localTranslation: Bool = false, localGrammar: Bool = false, localRewrite: Bool = false) {
         guard !privateInput else { return }
         // Explicit request: allowed even right after a click closed the popup.
         CandidatesPanel.shared.noteKeyTyped()
-        if !AISuggester.shared.isReady {
+        if !localTranslation && !localGrammar && !localRewrite && !AISuggester.shared.isReady {
             openAIConfig(nil)
             return
         }
@@ -1121,6 +1147,9 @@ final class MBoardInputController: IMKInputController {
 
         RewriteController.shared.invoke(
             command: command ?? TypingOptions.appCommand(hostID),
+            localTranslation: localTranslation,
+            localGrammar: localGrammar,
+            localRewrite: localRewrite,
             client: client,
             imeBuffer: imeBuffer,
             styleContext: style,
@@ -1620,21 +1649,22 @@ final class MBoardInputController: IMKInputController {
             let mouse = NSEvent.mouseLocation
             rect = NSRect(x: mouse.x, y: mouse.y, width: 0, height: 20)
         }
+        // Anchor to the composition too: Chromium hosts answer the caret query one keystroke
+        // late, so after a wrap it points at the previous line and the bar covered the line
+        // being typed. Excel likewise reports the editing row for the marked range.
+        let marked = client.markedRange()
+        if marked.location != NSNotFound && marked.length > 0 {
+            let region = client.firstRect(forCharacterRange: marked, actualRange: nil)
+            if usable(region) { rect = PopupPlacement.anchor(caret: rect, composition: region) }
+        }
         if (client.bundleIdentifier() ?? hostID).lowercased() == "com.microsoft.excel",
            TypingOptions.enabled("popupSmart", default: true) {
-            // Excel may return the editing row for the full marked range, but a
-            // smaller glyph rectangle for the caret. Exclude both on the same line.
-            let marked = client.markedRange()
-            if marked.location != NSNotFound && marked.length > 0 {
-                let region = client.firstRect(forCharacterRange: marked, actualRange: nil)
-                if region.height > 0 && region.height < 1000 &&
-                    region.maxY >= rect.minY && region.minY <= rect.maxY {
-                    let union = rect.union(region)
-                    rect.origin.y = union.minY
-                    rect.size.height = union.height
-                }
-            }
             rect = rect.insetBy(dx: 0, dy: 6)
+        }
+        CandidatesPanel.shared.caretProvider = { [weak self, weak client] in
+            guard let self, let client else { return nil }
+            let length = client.markedRange().length
+            return self.caretScreenRect(from: client, markedLength: length == NSNotFound ? 0 : length)
         }
         return rect
     }

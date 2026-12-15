@@ -32,6 +32,41 @@ private final class CandidateRowView: NSView {
     private var wordInset: NSLayoutConstraint!
     private var hintInset: NSLayoutConstraint!
 
+    func showScrollableTranslation(_ text: String, font: NSFont) {
+        wordLabel.isHidden = true
+        let scroll = NSScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+
+        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: max(80, bounds.width - 155), height: bounds.height - 12))
+        textView.string = text
+        textView.font = font
+        textView.textColor = .labelColor
+        textView.drawsBackground = false
+        textView.isEditable = false
+        textView.isSelectable = false
+        textView.isHorizontallyResizable = false
+        textView.isVerticallyResizable = true
+        textView.autoresizingMask = [.width]
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.heightTracksTextView = false
+        textView.textContainer?.containerSize = NSSize(width: max(80, bounds.width - 155), height: CGFloat.greatestFiniteMagnitude)
+        textView.textContainerInset = NSSize(width: 0, height: 5)
+        scroll.documentView = textView
+        addSubview(scroll)
+        NSLayoutConstraint.activate([
+            scroll.leadingAnchor.constraint(equalTo: indexLabel.trailingAnchor, constant: 6),
+            scroll.trailingAnchor.constraint(equalTo: accentPill.leadingAnchor, constant: -8),
+            scroll.topAnchor.constraint(equalTo: topAnchor, constant: 5),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -5),
+        ])
+        scroll.setAccessibilityLabel("Full local result. Scroll to read, or press Tab to replace.")
+    }
+
     func useHorizontalLayout() {
         indexLabel.isHidden = true
         indexWidth.constant = 0
@@ -177,6 +212,9 @@ final class CandidatesPanel: NSPanel {
     private var horizontal = false
     private var showHints = true
     private var anchor = NSRect.zero
+    private var anchorRecheck: DispatchWorkItem?
+    /// Set by the input controller: returns the current caret line rectangle.
+    var caretProvider: (() -> NSRect?)?
     private let baseRowHeight: CGFloat = 34
     private let pad: CGFloat = 3
     private let maxPanelWidth: CGFloat = 520
@@ -222,6 +260,12 @@ final class CandidatesPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     var isShowing: Bool { isVisible && !items.isEmpty }
+
+    /// Results made on this Mac (translator, Qwen or Ollama) get the full scrollable row.
+    static func isLocalResult(_ tag: String?) -> Bool {
+        guard let tag else { return false }
+        return tag.hasPrefix("Local") || tag.hasSuffix("· Qwen") || tag.hasSuffix("· Ollama")
+    }
 
     /// True when the panel is showing rewrite variants / action rows (modal digit keys apply).
     var isShowingRewriteSession: Bool {
@@ -309,14 +353,21 @@ final class CandidatesPanel: NSPanel {
             panelWidth = min(300, max(148, maxWidth + 84))
         }
         let rowHeights: [CGFloat] = visible.indices.map { i in
-            wantsWrap ? rowHeight(for: capped[i], font: fonts[i], width: panelWidth - 154)
-                      : (regular ? 36 : 30)
+            if capped[i].isRewrite && Self.isLocalResult(capped[i].toneLabel) {
+                let measured = (capped[i].title as NSString).boundingRect(
+                    with: NSSize(width: panelWidth - 155, height: CGFloat.greatestFiniteMagnitude),
+                    options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: fonts[i]])
+                return max(baseRowHeight, min(305, ceil(measured.height) + 31))
+            }
+            return wantsWrap ? rowHeight(for: capped[i], font: fonts[i], width: panelWidth - 154)
+                             : (regular ? 36 : 30)
         }
         let panelHeight = (horizontal ? rowHeights[0] : rowHeights.reduce(0, +)) + pad * 2
         let size = NSSize(width: panelWidth, height: panelHeight)
         if !wasVisible || previousLayout != horizontal { stableX = nil }
         let origin = placedOrigin(size: size, caret: caretScreenRect)
         setFrame(NSRect(origin: origin, size: size), display: false)
+        scheduleAnchorRecheck()
         container.layer?.borderColor = NSColor.separatorColor.cgColor
 
         var x = pad
@@ -347,6 +398,9 @@ final class CandidatesPanel: NSPanel {
             // "Keep what I typed" row (beside a spelling fix) shows in quotes, like iOS / upstream.
             row.wordLabel.stringValue = item.action == .keep ? "“\(item.title)”" : item.title
             row.wordLabel.toolTip = item.title
+            if item.isRewrite && Self.isLocalResult(item.toneLabel) {
+                row.showScrollableTranslation(item.title, font: fonts[index])
+            }
             row.accentRole = ToneAccent.role(
                 toneLabel: item.toneLabel,
                 isAI: item.isAI,
@@ -506,7 +560,7 @@ final class CandidatesPanel: NSPanel {
         }
         let position = TypingOptions.text("popupPosition", default: "Auto")
         let maintainAbove = position == "Auto" && smart && isVisible && frame.minY >= caret.maxY
-            && frame.minY - caret.maxY <= 18
+            && frame.minY - caret.maxY <= 18 && !PopupPlacement.overlapsLine(frame, caret: caret)
         return Self.popupOrigin(size: size, caret: caret, visible: bounds,
                                 preferAbove: position == "Above" || maintainAbove,
                                 anchorX: stableX)
@@ -520,24 +574,30 @@ final class CandidatesPanel: NSPanel {
     /// Always inside `visible`, even when the host reports a caret far off screen.
     static func popupOrigin(size: NSSize, caret: NSRect, visible: NSRect,
                             preferAbove: Bool = false, anchorX: CGFloat? = nil) -> NSPoint {
-        let p = unclampedOrigin(size: size, caret: caret, visible: visible, preferAbove: preferAbove, anchorX: anchorX)
-        return NSPoint(x: max(visible.minX, min(p.x, visible.maxX - size.width)),
-                       y: max(visible.minY, min(p.y, visible.maxY - size.height)))
+        PopupPlacement.clampedOrigin(size: size, caret: caret, visible: visible,
+                                     preferAbove: preferAbove, anchorX: anchorX)
     }
 
-    private static func unclampedOrigin(size: NSSize, caret: NSRect, visible: NSRect,
-                                        preferAbove: Bool, anchorX: CGFloat?) -> NSPoint {
-        let gap: CGFloat = 12
-        let x = max(visible.minX, min(anchorX ?? caret.minX, visible.maxX - size.width))
-        let below = caret.minY - gap - size.height
-        let above = caret.maxY + gap
-        if preferAbove && above + size.height <= visible.maxY { return NSPoint(x: x, y: above) }
-        if below >= visible.minY { return NSPoint(x: x, y: below) }
-        if above + size.height <= visible.maxY { return NSPoint(x: x, y: above) }
-        // Large rewrites on small screens: prefer the side with more space.
-        let right = visible.maxX - caret.maxX
-        let left = caret.minX - visible.minX
-        return NSPoint(x: right > left ? visible.maxX - size.width : visible.minX,
-                       y: max(visible.minY, min(below, visible.maxY - size.height)))
+    /// Re-reads the caret shortly after showing: Chromium-based hosts update their caret
+    /// answer asynchronously, so the first answer after a line wrap can be one line stale.
+    private func scheduleAnchorRecheck() {
+        anchorRecheck?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.recheckAnchor(again: true) }
+        anchorRecheck = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+    }
+
+    private func recheckAnchor(again: Bool) {
+        guard isShowing, let fresh = caretProvider?(), fresh.height >= 4 else { return }
+        if abs(fresh.minY - anchor.minY) > 3 || abs(fresh.maxY - anchor.maxY) > 3
+            || PopupPlacement.overlapsLine(frame, caret: fresh) {
+            anchor = fresh
+            setFrameOrigin(placedOrigin(size: frame.size, caret: fresh))
+        }
+        if again {
+            let work = DispatchWorkItem { [weak self] in self?.recheckAnchor(again: false) }
+            anchorRecheck = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+        }
     }
 }

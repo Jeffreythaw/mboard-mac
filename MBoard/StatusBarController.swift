@@ -26,6 +26,45 @@ final class StatusBarController: NSObject {
     var onClearLearned: (() -> Void)?
     var onRefreshAIProfile: (() -> Void)?
     var onRewrite: (() -> Void)?
+    var onLocalTranslate: ((Bool) -> Void)?
+    var onLocalGrammar: (() -> Void)?
+    private var downloadingLocalModel = false
+    private var downloadingRewriteModel = false
+    private weak var rewriteModelHeader: NSMenuItem?
+    private var rewriteProgressTimer: Timer?
+    private var localTranslateKey: EventHotKeyRef?
+    private var localTranslateHandler: EventHandlerRef?
+
+    private func setLocalTranslateHotkey(_ active: Bool) {
+        if !active {
+            if let ref = localTranslateKey { UnregisterEventHotKey(ref) }
+            localTranslateKey = nil
+            return
+        }
+        if localTranslateHandler == nil {
+            var kind = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            let result = InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+                guard let event else { return OSStatus(eventNotHandledErr) }
+                var id = EventHotKeyID()
+                let status = GetEventParameter(event, EventParamName(kEventParamDirectObject),
+                    EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+                guard status == noErr, id.signature == 0x4d424c54, id.id == 1 else { return OSStatus(eventNotHandledErr) }
+                // Carbon can reach this key even if the editor doesn't send modified keyDown to IMK.
+                DispatchQueue.main.async {
+                    let controller = StatusBarController.shared
+                    guard controller.isActiveInputSource, !InputPrivacy.blocked else { return }
+                    controller.onLocalTranslate?(true)
+                }
+                return noErr
+            }, 1, &kind, nil, &localTranslateHandler)
+            guard result == noErr else { return }
+        }
+        if localTranslateKey == nil {
+            _ = RegisterEventHotKey(UInt32(kVK_ANSI_L), UInt32(controlKey | optionKey),
+                 EventHotKeyID(signature: 0x4d424c54, id: 1), GetApplicationEventTarget(),
+                 UInt32(kEventHotKeyExclusive), &localTranslateKey)
+        }
+    }
 
     private var animationEnabled: Bool {
         if UserDefaults.standard.object(forKey: "mboardAnimationEnabled") == nil {
@@ -116,6 +155,7 @@ final class StatusBarController: NSObject {
     func setActiveInputSource(_ active: Bool) {
         guard isActiveInputSource != active else { return }
         isActiveInputSource = active
+        setLocalTranslateHotkey(active)
         if !active {
             frameIndex = 0
             stopIdleTimer(resetFrame: true)
@@ -418,6 +458,9 @@ final class StatusBarController: NSObject {
 
     private func rebuildMenu() {
         let m = NSMenu(title: "")
+        let versionItem = NSMenuItem(title: "MBoard \(UpdateChecker.shared.versionLabel)", action: nil, keyEquivalent: "")
+        versionItem.isEnabled = false
+        m.addItem(versionItem)
         let settings = NSMenuItem(title: "MBoard Settings…", action: #selector(openSettings), keyEquivalent: "")
         settings.target = self
         m.addItem(settings)
@@ -487,12 +530,63 @@ final class StatusBarController: NSObject {
 
         let hotkeyGlyph = RewriteStore.shared.rewriteBinding().menuGlyph
         let rewriteItem = NSMenuItem(
-            title: "AI Rewrite… (\(hotkeyGlyph))",
+            title: "AI Rewrite · Local… (\(hotkeyGlyph))",
             action: #selector(handleRewrite),
             keyEquivalent: ""
         )
         rewriteItem.target = self
         m.addItem(rewriteItem)
+
+        let local = NSMenuItem(title: "Local Translate… (⌃⌥L)", action: #selector(handleLocalTranslate), keyEquivalent: "")
+        local.target = self
+        m.addItem(local)
+        let grammar = NSMenuItem(title: "Local Grammar Check…", action: #selector(handleLocalGrammar), keyEquivalent: "")
+        grammar.target = self
+        m.addItem(grammar)
+        let model = NSMenuItem(title: "Local Models", action: nil, keyEquivalent: "")
+        let list = NSMenu(title: "Local Models")
+        let description = downloadingLocalModel ? "Downloading Myanmar Translator…" :
+            LocalTranslation.ready ? "Myanmar Translator 210M Pro · Ready offline" : "Myanmar Translator 210M Pro · 424 MB"
+        let header = NSMenuItem(title: description, action: nil, keyEquivalent: "")
+        list.addItem(header)
+        if !downloadingLocalModel {
+            let ready = LocalTranslation.ready
+            let manage = NSMenuItem(title: ready ? "Remove Download" : "Download English ↔ Myanmar (424 MB)",
+                action: ready ? #selector(handleRemoveLocalModel) : #selector(handleDownloadLocalModel), keyEquivalent: "")
+            manage.target = self
+            list.addItem(manage)
+        }
+        list.addItem(.separator())
+        for (value,title) in [("auto","Target: Automatic"),("en","Target: English"),("my","Target: Myanmar")] {
+            let item = NSMenuItem(title: title, action: #selector(handleTranslationTarget(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = value
+            item.state = (UserDefaults.standard.string(forKey: LocalTranslation.targetKey) ?? "auto") == value ? .on : .off
+            list.addItem(item)
+        }
+        // AI Writing engine: bundled Qwen 4B → Ollama.
+        list.addItem(.separator())
+        let rewriteHeader = NSMenuItem(title: rewriteModelTitle(), action: nil, keyEquivalent: "")
+        rewriteModelHeader = rewriteHeader
+        list.addItem(rewriteHeader)
+        let setup = NSMenuItem(title: "Set Up AI Writing…", action: #selector(handleRewriteSetup), keyEquivalent: "")
+        setup.target = self
+        list.addItem(setup)
+        if !downloadingRewriteModel && (LocalRewrite.qwenSupported || LocalRewrite.modelReady) {
+            let ready = LocalRewrite.modelReady
+            let manage = NSMenuItem(
+                title: ready ? "Remove Rewrite Download" : "Download Rewrite Model (2.5 GB)",
+                action: ready ? #selector(handleRemoveRewriteModel) : #selector(handleDownloadRewriteModel), keyEquivalent: "")
+            manage.target = self
+            list.addItem(manage)
+        }
+        list.addItem(.separator())
+        let licences = NSMenuItem(title: "Local Model Licences…", action: #selector(handleLocalLicences), keyEquivalent: "")
+        licences.target = self
+        list.addItem(licences)
+        refreshOllamaStatus()
+        model.submenu = list
+        m.addItem(model)
 
         let resetRewriteItem = NSMenuItem(
             title: "Reset Rewrite App Permissions",
@@ -649,11 +743,188 @@ final class StatusBarController: NSObject {
         onOpenAIConfig?()
     }
 
-    @objc private func handleRewrite() {
-        if !AISuggester.shared.isReady {
-            onOpenAIConfig?()
-            return
+    @objc private func handleLocalGrammar() { onLocalGrammar?() }
+
+    @objc private func handleLocalTranslate() { onLocalTranslate?(false) }
+
+    @objc private func handleTranslationTarget(_ item: NSMenuItem) {
+        guard let value = item.representedObject as? String else { return }
+        UserDefaults.standard.set(value, forKey: LocalTranslation.targetKey)
+        rebuildMenu()
+    }
+
+    @objc private func handleDownloadLocalModel() {
+        guard !downloadingLocalModel else { return }
+        downloadingLocalModel = true
+        rebuildMenu()
+        Task { @MainActor in
+            do { try await LocalTranslation.download() }
+            catch {
+                let alert = NSAlert()
+                alert.messageText = "Could not download the local model"
+                alert.informativeText = error.localizedDescription
+                alert.runModal()
+            }
+            downloadingLocalModel = false
+            rebuildMenu()
         }
+    }
+
+    @objc private func handleRemoveLocalModel() {
+        guard !downloadingLocalModel else { return }
+        let alert = NSAlert()
+        alert.messageText = "Remove downloaded Myanmar Translator?"
+        alert.informativeText = "You can download the 424 MB model again. Keyboard and AI provider settings will stay unchanged."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Remove")
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        do { try FileManager.default.removeItem(at: LocalTranslation.pack) }
+        catch {
+            alert.messageText = "Could not remove download"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
+        rebuildMenu()
+    }
+
+    private func rewriteModelTitle() -> String {
+        if downloadingRewriteModel {
+            let pct = Int(((LocalRewrite.downloadProgress ?? 0) * 100).rounded(.down))
+            return pct >= 100 ? "Verifying Qwen 4B…" : "Downloading Qwen 4B… \(pct)%"
+        }
+        switch LocalRewrite.activeEngine {
+        case .qwen?: return "AI Writing: Qwen 4B · Ready offline"
+        case .ollama?: return "AI Writing: Ollama · Ready"
+        case nil: return "AI Writing: Not set up"
+        }
+    }
+
+    /// Probes Ollama off the main thread; rebuilds the menu only when the answer changes.
+    private func refreshOllamaStatus() {
+        Task { @MainActor in
+            let seen = await LocalRewrite.ollamaReachable()
+            guard seen != LocalRewrite.ollamaSeen else { return }
+            LocalRewrite.ollamaSeen = seen
+            rebuildMenu()
+        }
+    }
+
+    static let skipRewriteSetupKey = "skipLocalRewriteSetup"
+
+    @objc private func handleRewriteSetup() { presentRewriteSetup(automatic: false) }
+
+    /// First-use panel for AI Rewrite / Local Grammar: shows each engine's state and offers the
+    /// next step. `automatic` is a Rewrite press with no engine; the user can skip it for good.
+    func presentRewriteSetup(automatic: Bool) {
+        if automatic && UserDefaults.standard.bool(forKey: Self.skipRewriteSetupKey) { return }
+        Task { @MainActor in
+            let ollama = await LocalRewrite.ollamaReachable()
+            LocalRewrite.ollamaSeen = ollama
+            let qwenText: String
+            if !LocalRewrite.qwenSupported { qwenText = "Requires a Mac with Apple silicon" }
+            else if downloadingRewriteModel { qwenText = "Downloading…" }
+            else if LocalRewrite.qwenReady { qwenText = "Ready offline" }
+            else if LocalRewrite.helper == nil { qwenText = "Engine missing from this MBoard build" }
+            else { qwenText = "Not downloaded (2.5 GB)" }
+            let ready = LocalRewrite.qwenReady || ollama
+            let alert = NSAlert()
+            alert.messageText = ready ? "AI Writing is ready" : "Set Up AI Writing"
+            alert.informativeText = """
+            AI Writing (Improve, Adjust Tone, Reply, Local Grammar) runs only on this Mac:
+
+            1. Qwen 4B offline model: \(qwenText)
+            2. Ollama: \(ollama ? "Ready" : "Not running (optional)")
+
+            \(ready ? "No further setup needed." : "Typing, suggestions and Translate work without this. You can set it up later in MBoard → Local Models.")
+            """
+            var actions: [() -> Void] = []
+            if LocalRewrite.qwenSupported && !LocalRewrite.qwenReady && !downloadingRewriteModel && LocalRewrite.helper != nil {
+                alert.addButton(withTitle: "Download Qwen 4B (2.5 GB)")
+                actions.append { self.startRewriteDownload() }
+            }
+            alert.addButton(withTitle: ready ? "OK" : "Skip")
+            actions.append {}
+            if automatic {
+                alert.showsSuppressionButton = true
+                alert.suppressionButton?.title = "Don’t show this again"
+            }
+            let host = NSWorkspace.shared.frontmostApplication
+            NSApp.activate(ignoringOtherApps: true)
+            let index = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+            if let host, host.processIdentifier != ProcessInfo.processInfo.processIdentifier { host.activate() }
+            if alert.suppressionButton?.state == .on {
+                UserDefaults.standard.set(true, forKey: Self.skipRewriteSetupKey)
+            }
+            if actions.indices.contains(index) { actions[index]() }
+            rebuildMenu()
+        }
+    }
+
+    @objc private func handleDownloadRewriteModel() {
+        guard !downloadingRewriteModel else { return }
+        let confirm = NSAlert()
+        confirm.messageText = "Download the offline rewrite model?"
+        confirm.informativeText = "Qwen 4B (2.5 GB) lets AI Writing and Local Grammar run on this Mac without Ollama or a cloud service. The file is checked before it is used."
+        confirm.addButton(withTitle: "Download")
+        confirm.addButton(withTitle: "Cancel")
+        guard confirm.runModal() == .alertFirstButtonReturn else { return }
+        startRewriteDownload()
+    }
+
+    var isDownloadingRewriteModel: Bool { downloadingRewriteModel }
+
+    func startRewriteDownload() {
+        guard !downloadingRewriteModel else { return }
+        downloadingRewriteModel = true
+        rebuildMenu()
+        rewriteProgressTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.rewriteModelHeader?.title = self.rewriteModelTitle()
+            }
+        }
+        RunLoop.main.add(rewriteProgressTimer!, forMode: .eventTracking)
+        Task { @MainActor in
+            do { try await LocalRewrite.download() }
+            catch {
+                let alert = NSAlert()
+                alert.messageText = "Could not download the rewrite model"
+                alert.informativeText = error.localizedDescription
+                alert.runModal()
+            }
+            rewriteProgressTimer?.invalidate()
+            rewriteProgressTimer = nil
+            downloadingRewriteModel = false
+            rebuildMenu()
+        }
+    }
+
+    @objc private func handleRemoveRewriteModel() {
+        guard !downloadingRewriteModel else { return }
+        let alert = NSAlert()
+        alert.messageText = "Remove downloaded Qwen 4B rewrite model?"
+        alert.informativeText = "This frees 2.5 GB. You can download it again. "
+            + "AI Writing will use Ollama if it is running, otherwise it will ask you to set it up again."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Remove")
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        do { try LocalRewrite.remove() }
+        catch {
+            alert.messageText = "Could not remove download"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
+        rebuildMenu()
+    }
+
+    @objc private func handleLocalLicences() {
+        let alert = NSAlert()
+        alert.messageText = "Local model licences"
+        alert.informativeText = LocalRewrite.licenseNotice
+        alert.runModal()
+    }
+
+    @objc private func handleRewrite() {
         onRewrite?()
     }
 

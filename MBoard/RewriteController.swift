@@ -46,6 +46,9 @@ final class RewriteController {
     }
 
     func cancel() {
+        if WritingToolsPanel.shared.isShowing { WritingToolsPanel.shared.close(notify: false) }
+        localTranslationTask?.cancel()
+        localTranslationTask = nil
         clipboardPollTask?.cancel()
         clipboardPollTask = nil
         restoreClipboardIfNeeded()
@@ -57,9 +60,16 @@ final class RewriteController {
     // MARK: - Invoke
 
     private var command: WritingCommand?
+    private var useLocalTranslation = false
+    private var useLocalGrammar = false
+    private var useLocalRewrite = false
+    private var localTranslationTask: Task<Void, Never>?
 
     func invoke(
         command: WritingCommand? = nil,
+        localTranslation: Bool = false,
+        localGrammar: Bool = false,
+        localRewrite: Bool = false,
         client: IMKTextInput & NSObjectProtocol,
         imeBuffer: String,
         styleContext: String?,
@@ -68,8 +78,15 @@ final class RewriteController {
     ) {
         cancel()
         self.command = command
+        self.useLocalTranslation = localTranslation
+        self.useLocalGrammar = localGrammar
+        self.useLocalRewrite = localRewrite
 
-        guard AISuggester.shared.isReady else {
+        if localTranslation && !LocalTranslation.ready {
+            present([.rewriteError("Download Myanmar Translator in MBoard → Local Models first")], caret)
+            return
+        }
+        guard localTranslation || localGrammar || localRewrite || AISuggester.shared.isReady else {
             StatusBarController.shared.setRewriteActivity(.failure)
             present([.rewriteError("Key missing — Configure AI…", actionID: "configure")], caret)
             return
@@ -193,6 +210,9 @@ final class RewriteController {
             cancel()
             CandidatesPanel.shared.hide()
             return true
+        case "local-back":
+            reopenWritingPanel()
+            return true
         case "dismiss":
             cancel()
             CandidatesPanel.shared.hide()
@@ -243,7 +263,8 @@ final class RewriteController {
                 let preview = Self.previewPrefix(text, max: 48)
                 let caretNow = caret
                 present([
-                    .rewriteConfirm("Send “\(preview)” to AI? (⇥ confirm)", actionID: "confirm-clipboard"),
+                    .rewriteConfirm((self.useLocalTranslation || self.useLocalGrammar || self.useLocalRewrite) ? "Use copied text on this Mac? (⇥ confirm)"
+                                    : "Send “\(preview)” to AI? (⇥ confirm)", actionID: "confirm-clipboard"),
                     .rewriteGuidance("Esc cancels — clipboard will be restored", actionID: "refuse-confirm"),
                 ], caretNow)
                 return
@@ -258,6 +279,108 @@ final class RewriteController {
     }
 
     private var pendingSavedClipboard: [[String: Data]]?
+    /// Last AI Writing request, so "More options" can reopen the panel on the same text.
+    private var lastWriting: (snapshot: RewriteSnapshot, mask: RewriteMasking.MaskResult,
+                              tab: LocalWritingAction.Tab,
+                              present: ([Completion], NSRect) -> Void, caret: NSRect)?
+
+    /// True while an AI Writing result (or error) is showing and ← can reopen the panel.
+    var canReopenWritingPanel: Bool {
+        guard useLocalRewrite, lastWriting != nil else { return false }
+        if case .showingVariants = phase { return true }
+        return false
+    }
+
+    func reopenWritingPanel() {
+        guard let w = lastWriting else { return }
+        localTranslationTask?.cancel()
+        showWritingPanel(snapshot: w.snapshot, mask: w.mask, tab: w.tab, present: w.present, caret: w.caret)
+    }
+
+    /// iOS-style AI Writing panel: Improve / Translate / Adjust Tone / Reply.
+    private func showWritingPanel(snapshot: RewriteSnapshot, mask: RewriteMasking.MaskResult,
+                                  tab: LocalWritingAction.Tab,
+                                  present: @escaping ([Completion], NSRect) -> Void, caret: NSRect) {
+        phase = .pending(snapshot: snapshot, mask: mask)
+        CandidatesPanel.shared.hide()
+        let setup: WritingToolsPanel.Setup
+        if LocalRewrite.qwenReady || LocalRewrite.ollamaSeen { setup = .none }
+        else if StatusBarController.shared.isDownloadingRewriteModel { setup = .downloading }
+        else if !LocalRewrite.qwenSupported { setup = .unsupported }
+        else { setup = .needsDownload }
+        WritingToolsPanel.shared.show(near: caret, tab: tab, setup: setup, onPick: { [weak self] action in
+            self?.runLocal(action, snapshot: snapshot, mask: mask, present: present, caret: caret)
+        }, onSetup: { [weak self] download in
+            self?.cancel()
+            if download { StatusBarController.shared.startRewriteDownload() }
+        }, onClose: { [weak self] in
+            self?.cancel()
+        })
+        // Ollama may have started since the last probe; refresh for next time.
+        Task { @MainActor in LocalRewrite.ollamaSeen = await LocalRewrite.ollamaReachable() }
+    }
+
+    private func runLocal(_ action: LocalWritingAction, snapshot: RewriteSnapshot, mask: RewriteMasking.MaskResult,
+                          present: @escaping ([Completion], NSRect) -> Void, caret: NSRect) {
+        lastWriting = (snapshot, mask, action.tab, present, caret)
+        if action.isTranslation && !LocalTranslation.ready {
+            cancel()
+            present([.rewriteError("Download Myanmar Translator in MBoard → Local Models first"),
+                     .rewriteGuidance("← More options", actionID: "local-back")], caret)
+            return
+        }
+        phase = .pending(snapshot: snapshot, mask: mask)
+        StatusBarController.shared.setRewriteActivity(.sending)
+        let working = action == .grammar ? "Checking English grammar on this Mac…"
+            : action.isTranslation ? "Translating on this Mac…" : "\(action.resultLabel) on this Mac…"
+        present([.rewriteGuidance(working, actionID: "dismiss")], caret)
+        let target = action.translationTarget ?? LocalTranslation.target(for: snapshot.text)
+        let offerBack = useLocalRewrite
+        localTranslationTask = Task { @MainActor [weak self] in
+            do {
+                var warnings: [String] = []
+                var engineName = ""
+                let result: String
+                if action.isTranslation {
+                    result = try await LocalTranslation.translate(snapshot.text, target: target)
+                } else {
+                    let edit = try await LocalGrammar.edit(snapshot.text, action: action)
+                    result = edit.text
+                    warnings = edit.warnings
+                    engineName = edit.engine.shortLabel
+                }
+                guard let self, !Task.isCancelled, !InputPrivacy.blocked,
+                      case .pending(let active, _) = self.phase, active == snapshot else { return }
+                let back: [Completion] = offerBack ? [.rewriteGuidance("← More options (←)", actionID: "local-back")] : []
+                if !action.isTranslation && result == snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines) {
+                    self.phase = .showingVariants(snapshot: snapshot, mask: mask, targetEnglish: true)
+                    StatusBarController.shared.setRewriteActivity(.idle)
+                    present([.rewriteGuidance(action == .grammar ? "No grammar corrections suggested" : "No changes suggested", actionID: "dismiss")] + back, caret)
+                    return
+                }
+                self.phase = .showingVariants(snapshot: snapshot, mask: mask, targetEnglish: action.isTranslation ? target == "en" : true)
+                StatusBarController.shared.setRewriteActivity(.success)
+                let base = action.isTranslation ? "Local" : action.shortTitle
+                let tone = engineName.isEmpty ? base : base + " · " + engineName
+                // The result stays first so Tab inserts it; warnings and "More options" sit below.
+                present([.rewriteVariant(text: result, tone: tone)] + warnings.map { .rewriteGuidance($0) } + back, caret)
+            } catch {
+                guard let self, !Task.isCancelled,
+                      case .pending(let active, _) = self.phase, active == snapshot else { return }
+                let back: [Completion] = offerBack ? [.rewriteGuidance("← More options (←)", actionID: "local-back")] : []
+                if offerBack {
+                    self.phase = .showingVariants(snapshot: snapshot, mask: mask, targetEnglish: true)
+                } else {
+                    self.cancel()
+                }
+                StatusBarController.shared.setRewriteActivity(.failure)
+                present([.rewriteError(error.localizedDescription)] + back, caret)
+                if !action.isTranslation && error.localizedDescription == LocalRewrite.setupMessage {
+                    StatusBarController.shared.presentRewriteSetup(automatic: true)
+                }
+            }
+        }
+    }
 
     private func beginRewrite(
         snapshot: RewriteSnapshot,
@@ -294,6 +417,17 @@ final class RewriteController {
         }
 
         let mask = RewriteMasking.mask(snapshot.text, customTerms: cfg.customMaskTerms)
+        if useLocalTranslation || useLocalGrammar || useLocalRewrite {
+            pendingSavedClipboard = savedClipboard
+            if useLocalTranslation {
+                runLocal(.translateAuto, snapshot: snapshot, mask: mask, present: present, caret: caret)
+            } else if useLocalGrammar {
+                runLocal(.grammar, snapshot: snapshot, mask: mask, present: present, caret: caret)
+            } else {
+                showWritingPanel(snapshot: snapshot, mask: mask, tab: .improve, present: present, caret: caret)
+            }
+            return
+        }
         phase = .pending(snapshot: snapshot, mask: mask)
         StatusBarController.shared.setRewriteActivity(.sending)
         pendingSavedClipboard = savedClipboard

@@ -17,6 +17,10 @@
 		BB0000080000000000000008 /* LearnedWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000080000000000000008 /* LearnedWords.swift */; };
 		BB0000090000000000000009 /* TextReplacements.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000090000000000000009 /* TextReplacements.swift */; };
 		BB0000380000000000000038 /* ArithmeticSuggestion.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000380000000000000038 /* ArithmeticSuggestion.swift */; };
+		BB0000620000000000000062 /* PopupPlacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000620000000000000062 /* PopupPlacement.swift */; };
+		BB0000640000000000000064 /* LocalWritingAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000640000000000000064 /* LocalWritingAction.swift */; };
+		BB0000650000000000000065 /* WritingToolsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000650000000000000065 /* WritingToolsPanel.swift */; };
+		BB0000630000000000000063 /* LocalEditCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000630000000000000063 /* LocalEditCheck.swift */; };
 		BB0000100000000000000010 /* MBoard.icns in Resources */ = {isa = PBXBuildFile; fileRef = AA0000100000000000000010 /* MBoard.icns */; };
 		BB0000110000000000000011 /* BurmeseWords.txt in Resources */ = {isa = PBXBuildFile; fileRef = AA0000110000000000000011 /* BurmeseWords.txt */; };
 		BB0000120000000000000012 /* BurmeseWords-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = AA0000120000000000000012 /* BurmeseWords-LICENSE.txt */; };
@@ -30,6 +34,8 @@
 		BB0000240000000000000024 /* AIUserLearner.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000240000000000000024 /* AIUserLearner.swift */; };
 		BB0000250000000000000025 /* RewriteStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000250000000000000025 /* RewriteStore.swift */; };
 		BB0000260000000000000026 /* RewriteController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000260000000000000026 /* RewriteController.swift */; };
+		BB0000600000000000000060 /* LocalTranslation.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000600000000000000060 /* LocalTranslation.swift */; };
+		BB0000610000000000000061 /* LocalRewrite.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000610000000000000061 /* LocalRewrite.swift */; };
 		BB0000270000000000000027 /* RewriteMasking.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000270000000000000027 /* RewriteMasking.swift */; };
 		BB0000280000000000000028 /* RewriteConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000280000000000000028 /* RewriteConfig.swift */; };
 		BB0000370000000000000037 /* AIKeyPool.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000370000000000000037 /* AIKeyPool.swift */; };
@@ -64,6 +70,10 @@
 		AA0000080000000000000008 /* LearnedWords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearnedWords.swift; sourceTree = "<group>"; };
 		AA0000090000000000000009 /* TextReplacements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextReplacements.swift; sourceTree = "<group>"; };
 		AA0000380000000000000038 /* ArithmeticSuggestion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArithmeticSuggestion.swift; sourceTree = "<group>"; };
+		AA0000620000000000000062 /* PopupPlacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopupPlacement.swift; sourceTree = "<group>"; };
+		AA0000640000000000000064 /* LocalWritingAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalWritingAction.swift; sourceTree = "<group>"; };
+		AA0000650000000000000065 /* WritingToolsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WritingToolsPanel.swift; sourceTree = "<group>"; };
+		AA0000630000000000000063 /* LocalEditCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalEditCheck.swift; sourceTree = "<group>"; };
 		AA0000100000000000000010 /* MBoard.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = MBoard.icns; sourceTree = "<group>"; };
 		AA0000110000000000000011 /* BurmeseWords.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = BurmeseWords.txt; sourceTree = "<group>"; };
 		AA0000120000000000000012 /* BurmeseWords-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "BurmeseWords-LICENSE.txt"; sourceTree = "<group>"; };
@@ -78,6 +88,8 @@
 		AA0000240000000000000024 /* AIUserLearner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIUserLearner.swift; sourceTree = "<group>"; };
 		AA0000250000000000000025 /* RewriteStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewriteStore.swift; sourceTree = "<group>"; };
 		AA0000260000000000000026 /* RewriteController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewriteController.swift; sourceTree = "<group>"; };
+		AA0000600000000000000060 /* LocalTranslation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalTranslation.swift; sourceTree = "<group>"; };
+		AA0000610000000000000061 /* LocalRewrite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalRewrite.swift; sourceTree = "<group>"; };
 		AA0000270000000000000027 /* RewriteMasking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewriteMasking.swift; sourceTree = "<group>"; };
 		AA0000280000000000000028 /* RewriteConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewriteConfig.swift; sourceTree = "<group>"; };
 		AA0000370000000000000037 /* AIKeyPool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIKeyPool.swift; sourceTree = "<group>"; };
@@ -137,6 +149,9 @@
 				AA0000240000000000000024 /* AIUserLearner.swift */,
 				AA0000250000000000000025 /* RewriteStore.swift */,
 				AA0000260000000000000026 /* RewriteController.swift */,
+				AA0000600000000000000060 /* LocalTranslation.swift */,
+				AA0000610000000000000061 /* LocalRewrite.swift */,
+				AA0000650000000000000065 /* WritingToolsPanel.swift */,
 				AA0000410000000000000041 /* AutoGrammarController.swift */,
 				AA0000310000000000000031 /* HostProbe.swift */,
 				AA0000330000000000000033 /* AccentPalette.swift */,
@@ -166,6 +181,9 @@
 				AA0000080000000000000008 /* LearnedWords.swift */,
 				AA0000090000000000000009 /* TextReplacements.swift */,
 				AA0000380000000000000038 /* ArithmeticSuggestion.swift */,
+				AA0000620000000000000062 /* PopupPlacement.swift */,
+				AA0000630000000000000063 /* LocalEditCheck.swift */,
+				AA0000640000000000000064 /* LocalWritingAction.swift */,
 				AA0000270000000000000027 /* RewriteMasking.swift */,
 				AA0000320000000000000032 /* RewriteSecretGuard.swift */,
 				AA0000280000000000000028 /* RewriteConfig.swift */,
@@ -288,6 +306,8 @@
 				BB0000240000000000000024 /* AIUserLearner.swift in Sources */,
 				BB0000250000000000000025 /* RewriteStore.swift in Sources */,
 				BB0000260000000000000026 /* RewriteController.swift in Sources */,
+				BB0000600000000000000060 /* LocalTranslation.swift in Sources */,
+				BB0000610000000000000061 /* LocalRewrite.swift in Sources */,
 				BB0000310000000000000031 /* HostProbe.swift in Sources */,
 				BB0000330000000000000033 /* AccentPalette.swift in Sources */,
 				BB0000050000000000000005 /* BurmeseComposition.swift in Sources */,
@@ -296,6 +316,10 @@
 				BB0000080000000000000008 /* LearnedWords.swift in Sources */,
 				BB0000090000000000000009 /* TextReplacements.swift in Sources */,
 				BB0000380000000000000038 /* ArithmeticSuggestion.swift in Sources */,
+				BB0000620000000000000062 /* PopupPlacement.swift in Sources */,
+				BB0000630000000000000063 /* LocalEditCheck.swift in Sources */,
+				BB0000650000000000000065 /* WritingToolsPanel.swift in Sources */,
+				BB0000640000000000000064 /* LocalWritingAction.swift in Sources */,
 				BB0000340000000000000034 /* AccentRole.swift in Sources */,
 				BB0000350000000000000035 /* RewriteActivity.swift in Sources */,
 				BB0000360000000000000036 /* KeyboardIconAnimation.swift in Sources */,
@@ -375,7 +399,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 19;
+				CURRENT_PROJECT_VERSION = 29;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -384,7 +408,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.6.1;
+				MARKETING_VERSION = 0.7.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jeffreythaw.inputmethod.MBoard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -398,7 +422,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 19;
+				CURRENT_PROJECT_VERSION = 29;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -407,7 +431,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.6.1;
+				MARKETING_VERSION = 0.7.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jeffreythaw.inputmethod.MBoard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;

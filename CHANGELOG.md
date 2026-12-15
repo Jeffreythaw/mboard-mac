@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+## 0.7.2 (29) · 15 Dec 2026
+
+- **AI Writing panel, like the iOS keyboards.** The AI Rewrite hotkey (⌃⌥R) on selected text now opens a small panel near the caret with four tabs: **Improve** (Check Grammar, Quick Improvement, Elevate, Expand, More Clarity, More Concise), **Translate** (Auto, To English, To Myanmar, using the 424 MB local translator), **Adjust Tone** (Professional, Friendly, Casual, Polite, Confident) and **Reply** (Positive, Neutral, Decline: a short reply to the selected or copied message). ←/→ switch tabs, 1–6 or ↑/↓ + Return choose, Esc closes; clicks work too. The result preview works as before (Tab inserts, Esc cancels, "· Qwen" / "· Ollama" tag) and has a "← More options" row to try another option on the same text.
+- **Apple Intelligence removed.** Its results were not reliable enough (it completed unfinished sentences and invented details). AI Writing now runs on the downloaded Qwen 4B model, with a running Ollama as fallback. MBoard no longer links Apple's FoundationModels framework. If Qwen 4B is not downloaded, the panel offers "Download Qwen 4B (2.5 GB)" or Skip.
+- **Checks per option.** Check Grammar keeps its strict checks. Quick Improvement, More Clarity and More Concise must not add content: invented words and changed qualifiers are listed under the result. Elevate, Expand and the tones may add wording; a changed negation is flagged. Every option still blocks a changed number, amount, time, reference code or weekday, and a reply may not invent one ([ ] marks a detail you fill in).
+- Improve, Adjust Tone and Reply work on English text; Myanmar text is pointed to Translate (Qwen 4B answered in English when asked to edit Myanmar text).
+
+## 0.7.1 (28) · 15 Dec 2026
+
+- **Local Rewrite no longer refuses short selections.** "What the hell is" was rejected with "may have changed a fact or qualifier" because any rewrite of a 16-character text failed the length check. Rewrites now show the result; only a changed number, reference code or weekday still blocks it. Local Grammar keeps its strict checks but skips the length check under 40 characters.
+- **Invented words are flagged.** Apple Intelligence turned "what the are you donut slike think," into "Do you think donuts are tasty?". The rewrite prompt now forbids adding ideas or details and asks for spelling and grammar only on garbled drafts, and the preview lists words the writer never used ("⚠ Check: added “tasty”") or changed qualifiers ("⚠ Check: changed “not”") under the result. Tab still inserts only the result.
+- The preview tag names the engine: "Local Rewrite · Apple", "· Qwen" or "· Ollama".
+
+## 0.7.0 (27) · 15 Dec 2026
+
+From this release every update raises the visible version (0.7.1, 0.7.2, …), not only the build number.
+
+- **Version you can see.** The MBoard menu now starts with "MBoard 0.7.0 (27)", Settings shows the same, and `install.sh` ends with "Installed MBoard 0.7.0 (27)".
+- **Suggestion bar no longer covers the line you are typing.** Chromium-based apps (Claude, Slack, Chrome and other Electron apps) answer MBoard's caret question one keystroke late, so right after a line wrapped the bar was placed under the previous line, on top of the new one. MBoard now anchors the bar to the text being composed as well as the caret, re-checks the caret shortly after showing, and only places the bar fully below or fully above the line. The Excel protection from build 19 is unchanged.
+- **AI Rewrite and Local Grammar without Ollama.** MBoard uses Apple Intelligence when macOS offers it, otherwise a downloadable Qwen 4B model (2.5 GB, checked before use) run by a bundled llama.cpp helper in its own process. A running Ollama is only a last fallback. No cloud service is used.
+- **Set Up Local Rewrite.** The first Rewrite with no engine opens a panel listing Apple Intelligence, Qwen 4B and Ollama with their state, offering Download (2.5 GB) or Apple Intelligence settings, or Skip (with "Don't show this again"). It is also in MBoard → Local Models, which shows the active engine and can download or remove the model. Qwen 4B requires a Mac with Apple silicon; Intel Macs are told so.
+- **English ↔ Myanmar Local Translate** (424 MB model, ⌃⌥L, full scrollable preview) now ships its engine inside MBoard.app as a universal binary, so Download works on any Mac. Licence notices are under Local Model Licences….
+- Local Grammar Check (English), Rewrite through the local model by default, and the Writing Helper link in Settings from the 0.6.2–0.6.7 local builds are included.
+
 ### Local 0.6.1 (19) · 14 Dec 2026
 
 - Fix the suggestion bar jumping between two places in Excel. Excel gives MBoard no usable caret position: it alternates an empty rectangle at the screen's corner with one far off screen, so the bar showed at the bottom-left corner on one key and at the mouse on the next. MBoard now ignores rectangles without a real line height and stays at one position.

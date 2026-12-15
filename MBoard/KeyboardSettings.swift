@@ -66,7 +66,7 @@ private struct SettingsView: View {
                     }.buttonStyle(.plain)
                 }
                 Spacer()
-                Text("v" + UpdateChecker.shared.currentVersion).foregroundStyle(.secondary)
+                Text("v" + UpdateChecker.shared.versionLabel).foregroundStyle(.secondary)
             }.padding(18).frame(width: 188).background(.quaternary.opacity(0.5))
             Divider()
             VStack(alignment: .leading, spacing: 14) {
@@ -158,21 +158,23 @@ private struct SettingsView: View {
 @MainActor
 private struct ProviderSettings: View {
     @State private var config = AISuggester.shared.loadConfig()
-    @State private var newKey = ""
     @State private var status = ""
 
     var body: some View {
         Toggle("Enable cloud AI", isOn: $config.enabled)
-        Picker("Provider", selection: $config.provider) {
-            Text("Gemini").tag("gemini")
-            Text("OpenAI compatible").tag("openai-compatible")
-        }
+        Text("Existing provider: " + (config.provider == "openai-compatible" ? "OpenAI compatible" : "Gemini"))
+            .foregroundStyle(.secondary)
         TextField("Model", text: $config.model)
-        if config.provider == "openai-compatible" {
-            TextField("Full HTTPS chat completions URL", text: $config.baseURL)
+        Text("MBoard no longer accepts API keys here. Any previously saved key is kept. For local grammar, rewriting and email drafts, use Writing Helper.")
+            .foregroundStyle(.secondary)
+        Button("Open Writing Helper") {
+            let installed = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Applications/Writing Helper.app")
+            if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.jeffreythaw.writinghelper")
+                ?? (FileManager.default.fileExists(atPath: installed.path) ? installed : nil),
+               NSWorkspace.shared.open(app) { status = "" }
+            else { status = "Writing Helper is not installed." }
         }
-        SecureField("New API key (leave blank to keep existing keys)", text: $newKey)
-        Text("Enabling AI may send text to your provider. A new key replaces the current key set. Changing providers or endpoints requires a new key.").foregroundStyle(.secondary)
         Button("Save AI Settings") { save() }
         Text(status).foregroundStyle(.secondary)
     }
@@ -180,21 +182,12 @@ private struct ProviderSettings: View {
     private func save() {
         let service = AISuggester.shared
         let previous = service.loadConfig()
-        var next = config
-        let key = newKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if next.provider == "openai-compatible" {
-            guard let url = URL(string: next.baseURL), url.host != nil, url.user == nil, url.password == nil,
-                  url.scheme == "https" || (url.scheme == "http" && ["localhost","127.0.0.1","::1"].contains(url.host ?? "")) else {
-                status = "Use HTTPS or a local loopback URL."
-                return
-            }
-        }
-        if next.provider != previous.provider || next.baseURL != previous.baseURL {
-            guard !key.isEmpty else { status = "Enter a new key for this destination."; return }
-        }
-        if !key.isEmpty { next.apiKey = key; next.apiKeys = [] }
+        // Update only the existing destination's settings. Never move or replace saved keys.
+        var next = previous
+        next.enabled = config.enabled
+        next.model = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !next.enabled || (next.hasAPIKey && !next.model.isEmpty) else {
-            status = "Enter a model and API key first."
+            status = "No existing provider credentials or model. Use Writing Helper for local writing."
             return
         }
         service.cancelPending()
@@ -208,7 +201,6 @@ private struct ProviderSettings: View {
         }
         UserDefaults.standard.set(!next.enabled, forKey: "aiExplicitlyDisabled")
         config = next
-        newKey = ""
         status = "Saved locally."
         StatusBarController.shared.refreshMenu()
     }
