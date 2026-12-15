@@ -347,7 +347,7 @@ final class CandidatesPanel: NSPanel {
             panelWidth = min(300, max(148, maxWidth + 84))
         }
         let rowHeights: [CGFloat] = visible.indices.map { i in
-            if capped[i].isRewrite && (capped[i].toneLabel == "Local" || capped[i].toneLabel == "Local Grammar" || capped[i].toneLabel == "Local Rewrite") {
+            if capped[i].isRewrite && (capped[i].toneLabel?.hasPrefix("Local") == true) {
                 let measured = (capped[i].title as NSString).boundingRect(
                     with: NSSize(width: panelWidth - 155, height: CGFloat.greatestFiniteMagnitude),
                     options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: fonts[i]])
@@ -392,7 +392,7 @@ final class CandidatesPanel: NSPanel {
             // "Keep what I typed" row (beside a spelling fix) shows in quotes, like iOS / upstream.
             row.wordLabel.stringValue = item.action == .keep ? "“\(item.title)”" : item.title
             row.wordLabel.toolTip = item.title
-            if item.isRewrite && (item.toneLabel == "Local" || item.toneLabel == "Local Grammar" || item.toneLabel == "Local Rewrite") {
+            if item.isRewrite && (item.toneLabel?.hasPrefix("Local") == true) {
                 row.showScrollableTranslation(item.title, font: fonts[index])
             }
             row.accentRole = ToneAccent.role(

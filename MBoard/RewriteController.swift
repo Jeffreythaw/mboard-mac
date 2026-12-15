@@ -321,8 +321,17 @@ final class RewriteController {
             let target = LocalTranslation.target(for: snapshot.text)
             localTranslationTask = Task { @MainActor [weak self] in
                 do {
-                    let result = (grammar || rewrite) ? try await LocalGrammar.edit(snapshot.text, rewrite: rewrite)
-                        : try await LocalTranslation.translate(snapshot.text, target: target)
+                    var warnings: [String] = []
+                    var engineName = ""
+                    let result: String
+                    if grammar || rewrite {
+                        let edit = try await LocalGrammar.edit(snapshot.text, rewrite: rewrite)
+                        result = edit.text
+                        warnings = edit.warnings
+                        engineName = edit.engine.shortLabel
+                    } else {
+                        result = try await LocalTranslation.translate(snapshot.text, target: target)
+                    }
                     guard let self, !Task.isCancelled, !InputPrivacy.blocked,
                           case .pending(let active, _) = self.phase, active == snapshot else { return }
                     if (grammar || rewrite) && result == snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines) {
@@ -332,7 +341,10 @@ final class RewriteController {
                     }
                     self.phase = .showingVariants(snapshot: snapshot, mask: mask, targetEnglish: grammar || rewrite || target == "en")
                     StatusBarController.shared.setRewriteActivity(.success)
-                    present([.rewriteVariant(text: result, tone: grammar ? "Local Grammar" : rewrite ? "Local Rewrite" : "Local")], caret)
+                    let base = grammar ? "Local Grammar" : rewrite ? "Local Rewrite" : "Local"
+                    let tone = engineName.isEmpty ? base : base + " · " + engineName
+                    // The result stays first so Tab inserts it; warnings are non-insertable rows below.
+                    present([.rewriteVariant(text: result, tone: tone)] + warnings.map { .rewriteGuidance($0) }, caret)
                 } catch {
                     guard let self, !Task.isCancelled,
                           case .pending(let active, _) = self.phase, active == snapshot else { return }

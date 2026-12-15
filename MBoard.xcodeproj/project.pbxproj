@@ -18,6 +18,7 @@
 		BB0000090000000000000009 /* TextReplacements.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000090000000000000009 /* TextReplacements.swift */; };
 		BB0000380000000000000038 /* ArithmeticSuggestion.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000380000000000000038 /* ArithmeticSuggestion.swift */; };
 		BB0000620000000000000062 /* PopupPlacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000620000000000000062 /* PopupPlacement.swift */; };
+		BB0000630000000000000063 /* LocalEditCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000630000000000000063 /* LocalEditCheck.swift */; };
 		BB0000100000000000000010 /* MBoard.icns in Resources */ = {isa = PBXBuildFile; fileRef = AA0000100000000000000010 /* MBoard.icns */; };
 		BB0000110000000000000011 /* BurmeseWords.txt in Resources */ = {isa = PBXBuildFile; fileRef = AA0000110000000000000011 /* BurmeseWords.txt */; };
 		BB0000120000000000000012 /* BurmeseWords-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = AA0000120000000000000012 /* BurmeseWords-LICENSE.txt */; };
@@ -68,6 +69,7 @@
 		AA0000090000000000000009 /* TextReplacements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextReplacements.swift; sourceTree = "<group>"; };
 		AA0000380000000000000038 /* ArithmeticSuggestion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArithmeticSuggestion.swift; sourceTree = "<group>"; };
 		AA0000620000000000000062 /* PopupPlacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopupPlacement.swift; sourceTree = "<group>"; };
+		AA0000630000000000000063 /* LocalEditCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalEditCheck.swift; sourceTree = "<group>"; };
 		AA0000100000000000000010 /* MBoard.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = MBoard.icns; sourceTree = "<group>"; };
 		AA0000110000000000000011 /* BurmeseWords.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = BurmeseWords.txt; sourceTree = "<group>"; };
 		AA0000120000000000000012 /* BurmeseWords-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "BurmeseWords-LICENSE.txt"; sourceTree = "<group>"; };
@@ -175,6 +177,7 @@
 				AA0000090000000000000009 /* TextReplacements.swift */,
 				AA0000380000000000000038 /* ArithmeticSuggestion.swift */,
 				AA0000620000000000000062 /* PopupPlacement.swift */,
+				AA0000630000000000000063 /* LocalEditCheck.swift */,
 				AA0000270000000000000027 /* RewriteMasking.swift */,
 				AA0000320000000000000032 /* RewriteSecretGuard.swift */,
 				AA0000280000000000000028 /* RewriteConfig.swift */,
@@ -308,6 +311,7 @@
 				BB0000090000000000000009 /* TextReplacements.swift in Sources */,
 				BB0000380000000000000038 /* ArithmeticSuggestion.swift in Sources */,
 				BB0000620000000000000062 /* PopupPlacement.swift in Sources */,
+				BB0000630000000000000063 /* LocalEditCheck.swift in Sources */,
 				BB0000340000000000000034 /* AccentRole.swift in Sources */,
 				BB0000350000000000000035 /* RewriteActivity.swift in Sources */,
 				BB0000360000000000000036 /* KeyboardIconAnimation.swift in Sources */,
@@ -387,7 +391,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 27;
+				CURRENT_PROJECT_VERSION = 28;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -396,7 +400,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.7.0;
+				MARKETING_VERSION = 0.7.1;
 				OTHER_LDFLAGS = (
 					"-weak_framework",
 					FoundationModels,
@@ -414,7 +418,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 27;
+				CURRENT_PROJECT_VERSION = 28;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -423,7 +427,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.7.0;
+				MARKETING_VERSION = 0.7.1;
 				OTHER_LDFLAGS = (
 					"-weak_framework",
 					FoundationModels,

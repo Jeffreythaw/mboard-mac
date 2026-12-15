@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.7.1 (28) · 15 Dec 2026
+
+- **Local Rewrite no longer refuses short selections.** "What the hell is" was rejected with "may have changed a fact or qualifier" because any rewrite of a 16-character text failed the length check. Rewrites now show the result; only a changed number, reference code or weekday still blocks it. Local Grammar keeps its strict checks but skips the length check under 40 characters.
+- **Invented words are flagged.** Apple Intelligence turned "what the are you donut slike think," into "Do you think donuts are tasty?". The rewrite prompt now forbids adding ideas or details and asks for spelling and grammar only on garbled drafts, and the preview lists words the writer never used ("⚠ Check: added “tasty”") or changed qualifiers ("⚠ Check: changed “not”") under the result. Tab still inserts only the result.
+- The preview tag names the engine: "Local Rewrite · Apple", "· Qwen" or "· Ollama".
+
 ## 0.7.0 (27) · 15 Dec 2026
 
 From this release every update raises the visible version (0.7.1, 0.7.2, …), not only the build number.

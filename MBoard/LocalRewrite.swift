@@ -17,6 +17,13 @@ enum LocalRewriteEngine: String, CaseIterable {
         case .ollama: return "Ollama"
         }
     }
+    var shortLabel: String {
+        switch self {
+        case .apple: return "Apple"
+        case .qwen: return "Qwen"
+        case .ollama: return "Ollama"
+        }
+    }
 }
 
 enum LocalRewrite {
